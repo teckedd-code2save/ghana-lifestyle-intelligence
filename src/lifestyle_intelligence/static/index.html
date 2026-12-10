@@ -49,6 +49,10 @@ button{font:inherit;border:0;border-radius:10px;padding:12px 16px;cursor:pointer
 <div class="section-head"><h2>Research activity</h2><button class="secondary" id="refresh">Refresh</button></div>
 <div class="panel" id="activity"><div class="empty">No research runs yet. Select a goal to begin.</div></div>
 </section>
+<section class="section">
+<div class="section-head"><h2>Evidence review</h2><button class="secondary" id="refreshClaims">Refresh claims</button></div>
+<div class="panel" id="claims"><div class="empty">No claims waiting for review.</div></div>
+</section>
 <p class="muted" style="margin-top:28px">Live research · Results are collected from public web sources and require human verification before publication.</p>
 </main>
 <script>
@@ -74,5 +78,22 @@ async function refresh(){const box=document.querySelector("#activity");try{const
  }catch(e){box.innerHTML='<div class="empty">Could not load research activity.</div>'}}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 document.querySelector("#start").onclick=async()=>{const button=document.querySelector("#start");button.disabled=true;document.querySelector("#status");try{for(const g of selected.values()){const goal=await fetch("/api/goals",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g.title,description:g.description,scope:{area:document.querySelector("#area").value,topic:g.scope},target_schema:["source","finding","confidence"]})}).then(r=>r.json());await fetch("/api/goals/"+goal.id+"/start",{method:"POST"})}selected.clear();render();await refresh()}catch(e){alert("Research could not be started. Check the API and try again.")}finally{button.disabled=selected.size===0}};
-document.querySelector("#refresh").onclick=refresh;render();refresh();setInterval(refresh,5000);
+
+async function refreshClaims(){
+ const box=document.querySelector("#claims");
+ try{
+  const claims=await fetch("/api/claims?review_status=needs_review").then(r=>r.json());
+  if(!claims.length){box.innerHTML='<div class="empty">No claims waiting for review.</div>';return}
+  box.innerHTML=claims.map(c=>'<div class="run"><strong>'+escapeHtml(c.subject)+'</strong> <span class="tag">'+escapeHtml(c.claim_type)+'</span><p>'+escapeHtml(JSON.stringify(c.value.extracted_attributes||c.value).slice(0,1400))+'</p><p><a href="'+escapeHtml(c.source_url)+'" target="_blank" rel="noopener noreferrer">Inspect source ↗</a></p><div class="row"><button class="primary" data-review="approved" data-id="'+escapeHtml(c.id)+'">Approve</button><button class="secondary" data-review="rejected" data-id="'+escapeHtml(c.id)+'">Reject</button></div></div>').join("");
+  box.querySelectorAll("button[data-review]").forEach(button=>button.onclick=async()=>{
+   button.disabled=true;
+   const response=await fetch("/api/claims/"+button.dataset.id+"/review",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({status:button.dataset.review,note:"Reviewed in the researcher workspace."})});
+   if(!response.ok){button.disabled=false;alert("Claim review failed. Refresh and retry.");return}
+   await refreshClaims();
+  });
+ }catch(e){box.innerHTML='<div class="empty">Could not load claims for review.</div>'}
+}
+document.querySelector("#refresh").onclick=refresh;
+document.querySelector("#refreshClaims").onclick=refreshClaims;
+render();refresh();refreshClaims();setInterval(()=>{refresh();refreshClaims()},5000);
 </script></body></html>
