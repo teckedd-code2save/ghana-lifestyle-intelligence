@@ -60,8 +60,8 @@ def start_goal(goal_id: str, session: Session = Depends(get_session)):
     goal = session.get(ResearchGoal, goal_id)
     if goal is None:
         raise HTTPException(status_code=404, detail="Goal not found")
-    if goal.status == GoalStatus.running:
-        raise HTTPException(status_code=409, detail="Goal is already running")
+    if goal.status in {GoalStatus.queued, GoalStatus.running}:
+        raise HTTPException(status_code=409, detail="Goal already has active research")
     run = ResearchRun(goal_id=goal.id, status=RunStatus.queued)
     goal.status = GoalStatus.queued
     session.add(run)
