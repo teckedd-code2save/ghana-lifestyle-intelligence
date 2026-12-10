@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import String, cast, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from lifestyle_intelligence.db import get_session
@@ -167,6 +167,29 @@ def review_claim(
     session.refresh(claim)
     return _claim_response(claim)
 
+
+
+@router.get("/knowledge/search", response_model=list[ExtractedClaimRead])
+def search_approved_knowledge(
+    q: str = Query(min_length=2, max_length=160),
+    limit: int = Query(default=20, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    term = f"%{q.strip()}%"
+    claims = session.scalars(
+        select(ExtractedClaim)
+        .options(joinedload(ExtractedClaim.observation))
+        .where(
+            ExtractedClaim.review_status == ReviewStatus.approved,
+            or_(
+                ExtractedClaim.subject.ilike(term),
+                cast(ExtractedClaim.value, String).ilike(term),
+            ),
+        )
+        .order_by(ExtractedClaim.created_at.desc())
+        .limit(limit)
+    ).all()
+    return [_claim_response(claim) for claim in claims]
 
 @router.get("/knowledge/claims", response_model=list[ExtractedClaimRead])
 def list_approved_knowledge(
