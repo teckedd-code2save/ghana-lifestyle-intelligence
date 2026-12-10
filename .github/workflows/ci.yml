@@ -13,3 +13,5 @@ jobs:
           python-version: "3.11"
       - run: pip install -e ".[dev]"
       - run: pytest
+      - run: docker compose config -q
+      - run: docker build -t ghana-lifestyle-intelligence:test .
