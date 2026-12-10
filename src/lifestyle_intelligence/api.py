@@ -12,6 +12,7 @@ from lifestyle_intelligence.models import (
     ResearchGoal,
     ResearchRun,
     ReviewStatus,
+    RunStatus,
     SourceObservation,
 )
 from lifestyle_intelligence.schemas import (
