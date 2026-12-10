@@ -1,12 +1,16 @@
 import enum
 import uuid
 from datetime import datetime, timezone
+
 from sqlalchemy import DateTime, Enum, ForeignKey, Integer, JSON, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from lifestyle_intelligence.db import Base
+
 
 def utcnow():
     return datetime.now(timezone.utc)
+
 
 class GoalStatus(str, enum.Enum):
     draft = "draft"
@@ -16,11 +20,19 @@ class GoalStatus(str, enum.Enum):
     completed = "completed"
     failed = "failed"
 
+
 class RunStatus(str, enum.Enum):
     queued = "queued"
     running = "running"
     completed = "completed"
     failed = "failed"
+
+
+class ReviewStatus(str, enum.Enum):
+    needs_review = "needs_review"
+    approved = "approved"
+    rejected = "rejected"
+
 
 class ResearchGoal(Base):
     __tablename__ = "research_goals"
@@ -33,6 +45,7 @@ class ResearchGoal(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     runs: Mapped[list["ResearchRun"]] = relationship(back_populates="goal")
+
 
 class ResearchRun(Base):
     __tablename__ = "research_runs"
@@ -48,6 +61,7 @@ class ResearchRun(Base):
     goal: Mapped[ResearchGoal] = relationship(back_populates="runs")
     findings: Mapped[list["ResearchFinding"]] = relationship(back_populates="run", cascade="all, delete-orphan")
 
+
 class ResearchFinding(Base):
     __tablename__ = "research_findings"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
@@ -60,3 +74,33 @@ class ResearchFinding(Base):
     confidence: Mapped[float] = mapped_column(default=0.0)
     review_status: Mapped[str] = mapped_column(String(30), default="needs_review")
     run: Mapped[ResearchRun] = relationship(back_populates="findings")
+
+
+class SourceObservation(Base):
+    __tablename__ = "source_observations"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    source_url: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    source_type: Mapped[str] = mapped_column(String(40), default="webpage")
+    content_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source_metadata: Mapped[dict] = mapped_column("source_metadata", JSON, default=dict)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    captured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    claims: Mapped[list["ExtractedClaim"]] = relationship(back_populates="observation", cascade="all, delete-orphan")
+
+
+class ExtractedClaim(Base):
+    __tablename__ = "extracted_claims"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    observation_id: Mapped[str] = mapped_column(ForeignKey("source_observations.id"), nullable=False)
+    subject: Mapped[str] = mapped_column(String(300), nullable=False)
+    claim_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    value: Mapped[dict] = mapped_column(JSON, nullable=False)
+    confidence: Mapped[float] = mapped_column(default=0.0)
+    review_status: Mapped[ReviewStatus] = mapped_column(Enum(ReviewStatus), default=ReviewStatus.needs_review)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    observation: Mapped[SourceObservation] = relationship(back_populates="claims")
