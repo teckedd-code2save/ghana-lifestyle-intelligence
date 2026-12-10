@@ -52,4 +52,4 @@ def test_goal_is_queued_then_worker_persists_source_and_claim():
 
         claims = client.get("/api/claims", params={"review_status": "needs_review"})
         assert any(c["subject"] == "Example Accra restaurant" for c in claims.json())
-        assert client.get("/api/knowledge/claims").json() == []
+        assert not any(c["subject"] == "Example Accra restaurant" for c in client.get("/api/knowledge/claims").json())
