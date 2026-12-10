@@ -31,3 +31,19 @@ def test_page_parser_ignores_script_and_navigation_text():
 def test_private_network_urls_are_rejected():
     assert _public_http_url("http://127.0.0.1/admin") is False
     assert _public_http_url("http://localhost/") is False
+
+def test_extracts_candidate_menu_price_contact_and_booking_signals():
+    from lifestyle_intelligence.researcher.live_web import LiveWebResearchTool
+
+    attributes = LiveWebResearchTool._extract_attributes(
+        "Our menu has jollof rice GH₵ 85. Call +233 24 123 4567 or email "
+        "hello@example.org for reservations and WhatsApp enquiries.",
+        [],
+        "https://example.org/menu",
+    )
+    assert attributes["menu_page_candidate"] is True
+    assert attributes["listed_prices"][0]["listed_price_text"] == "GH₵ 85"
+    assert attributes["phones"] == ["+233 24 123 4567"]
+    assert attributes["emails"] == ["hello@example.org"]
+    assert "phone" in attributes["booking_channels_mentioned"]
+    assert "whatsapp" in attributes["booking_channels_mentioned"]
