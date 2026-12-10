@@ -2,9 +2,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from lifestyle_intelligence.db import SessionLocal
 from lifestyle_intelligence.main import app
-from lifestyle_intelligence.models import ResearchRun
 from lifestyle_intelligence.researcher.coordinator import ResearchCoordinator
 from lifestyle_intelligence.researcher.tools import Finding
 from lifestyle_intelligence.researcher.worker import process_one
