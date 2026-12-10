@@ -9,7 +9,7 @@ import ipaddress
 import socket
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote_plus, unquote, urlparse
+from urllib.parse import parse_qs, quote_plus, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from lifestyle_intelligence.researcher.tools import Finding
@@ -127,11 +127,13 @@ class _TextParser(HTMLParser):
 
 
 def _unwrap_result_url(url: str) -> str:
+    if url.startswith("//"):
+        url = "https:" + url
     parsed = urlparse(url)
     if "duckduckgo.com" in (parsed.hostname or ""):
         target = parse_qs(parsed.query).get("uddg", [None])[0]
         if target:
-            return unquote(target)
+            return target
     return url
 
 
@@ -146,11 +148,13 @@ class LiveWebResearchTool:
     def research(self, goal_title: str, description: str, scope: dict) -> list[Finding]:
         area = str(scope.get("area") or "Ghana")
         topic = str(scope.get("topic") or goal_title)
-        query = f"{goal_title} {topic} {area} Ghana"
+        query = f"{goal_title} {description[:180]} {topic} {area} Ghana"
         search_url = "https://html.duckduckgo.com/html/?q=" + quote_plus(query)
         html, _ = _read_url(search_url)
         parser = _SearchParser()
         parser.feed(html)
+        if not parser.results:
+            raise RuntimeError("Search provider returned no parseable results; it may be throttling or presenting a bot check.")
         findings: list[Finding] = []
         seen: set[str] = set()
 
