@@ -51,6 +51,7 @@ class ResearchCoordinator:
                         claim_type=item.finding_type[:100],
                         value={
                             "text": item.content,
+                            "extracted_attributes": item.attributes,
                             "source_url": item.source_url,
                             "research_run_id": run.id,
                         },
