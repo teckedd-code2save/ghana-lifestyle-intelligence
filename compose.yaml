@@ -22,7 +22,6 @@ services:
       APP_NAME: Ghana Lifestyle Intelligence
       ENVIRONMENT: ${ENVIRONMENT:-development}
       DATABASE_URL: postgresql+psycopg://lifestyle:${POSTGRES_PASSWORD:-local-development-only}@postgres:5432/lifestyle
-      RESEARCH_EXECUTION_MODE: mock
     ports:
       - "${APP_PORT:-8000}:8000"
     depends_on:
