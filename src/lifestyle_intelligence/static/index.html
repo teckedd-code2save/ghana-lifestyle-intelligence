@@ -49,7 +49,7 @@ button{font:inherit;border:0;border-radius:10px;padding:12px 16px;cursor:pointer
 <div class="section-head"><h2>Research activity</h2><button class="secondary" id="refresh">Refresh</button></div>
 <div class="panel" id="activity"><div class="empty">No research runs yet. Select a goal to begin.</div></div>
 </section>
-<p class="muted" style="margin-top:28px">Early experiment · Findings from the demo researcher are workflow fixtures, not verified business information.</p>
+<p class="muted" style="margin-top:28px">Live research · Results are collected from public web sources and require human verification before publication.</p>
 </main>
 <script>
 const ideas=[
@@ -70,9 +70,9 @@ function render(){
 }
 document.querySelector("#add").onclick=()=>{const title=document.querySelector("#custom").value.trim();if(!title)return;const g={title,description:"Custom research goal",scope:"custom"};selected.set(title,g);document.querySelector("#custom").value="";render()};
 async function refresh(){const box=document.querySelector("#activity");try{const goals=await fetch("/api/goals").then(r=>r.json());if(!goals.length){box.innerHTML='<div class="empty">No research runs yet. Select a goal to begin.</div>';return}
- let html="";for(const g of goals.slice(0,12)){html+='<div class="run"><strong>'+escapeHtml(g.title)+'</strong> <span class="tag">'+g.status+'</span><p>'+escapeHtml(g.description||"")+'</p>';const runs=await fetch("/api/goals/"+g.id+"/runs").then(r=>r.ok?r.json():[]);for(const run of runs){html+='<p>Run '+run.id.slice(0,8)+' · '+run.status+' · '+run.progress+'% '+escapeHtml(run.summary||"")+'</p>'}html+='</div>'}box.innerHTML=html
+ let html="";for(const g of goals.slice(0,12)){html+='<div class="run"><strong>'+escapeHtml(g.title)+'</strong> <span class="tag">'+g.status+'</span><p>'+escapeHtml(g.description||"")+'</p>';const runs=await fetch("/api/goals/"+g.id+"/runs").then(r=>r.ok?r.json():[]);for(const run of runs){html+='<p>Run '+run.id.slice(0,8)+' · '+run.status+' · '+run.progress+'% '+escapeHtml(run.summary||run.error||"")+'</p>';const findings=await fetch("/api/runs/"+run.id+"/findings").then(r=>r.ok?r.json():[]);for(const finding of findings){html+='<p><strong>'+escapeHtml(finding.subject)+'</strong> · '+escapeHtml(finding.finding_type)+' · confidence '+finding.confidence+'<br>'+escapeHtml(finding.content.slice(0,420))+(finding.source_url?'<br><a href="'+escapeHtml(finding.source_url)+'" target="_blank" rel="noopener noreferrer">Open inspected source ↗</a>':"")+'</p>'}}html+='</div>'}box.innerHTML=html
  }catch(e){box.innerHTML='<div class="empty">Could not load research activity.</div>'}}
 function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
 document.querySelector("#start").onclick=async()=>{const button=document.querySelector("#start");button.disabled=true;document.querySelector("#status");try{for(const g of selected.values()){const goal=await fetch("/api/goals",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g.title,description:g.description,scope:{area:document.querySelector("#area").value,topic:g.scope},target_schema:["source","finding","confidence"]})}).then(r=>r.json());await fetch("/api/goals/"+goal.id+"/start",{method:"POST"})}selected.clear();render();await refresh()}catch(e){alert("Research could not be started. Check the API and try again.")}finally{button.disabled=selected.size===0}};
-document.querySelector("#refresh").onclick=refresh;render();refresh();
+document.querySelector("#refresh").onclick=refresh;render();refresh();setInterval(refresh,5000);
 </script></body></html>
