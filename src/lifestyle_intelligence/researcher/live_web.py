@@ -1,0 +1,192 @@
+"""Free, provider-neutral web research using DuckDuckGo HTML and direct page inspection.
+
+This adapter deliberately has no API-key dependency. It is a starter acquisition provider,
+not a guarantee that every search engine or target website will permit automated access.
+"""
+from __future__ import annotations
+
+import ipaddress
+import socket
+from html.parser import HTMLParser
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, quote_plus, unquote, urlparse
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+
+from lifestyle_intelligence.researcher.tools import Finding
+
+
+USER_AGENT = "GhanaLifestyleResearchBot/0.1 (+https://github.com/teckedd-code2save/ghana-lifestyle-intelligence)"
+MAX_BYTES = 1_000_000
+TIMEOUT_SECONDS = 12
+
+
+def _public_http_url(url: str) -> bool:
+    parsed = urlparse(url)
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    if parsed.username or parsed.password:
+        return False
+    try:
+        addresses = socket.getaddrinfo(parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80))
+        return bool(addresses) and all(
+            ipaddress.ip_address(item[4][0].split("%")[0]).is_global for item in addresses
+        )
+    except (OSError, ValueError):
+        return False
+
+
+class _SafeRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _public_http_url(newurl):
+            raise HTTPError(newurl, code, "Redirect target rejected", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _read_url(url: str) -> tuple[str, str]:
+    if not _public_http_url(url):
+        raise ValueError("URL is not a public HTTP(S) address")
+    opener = build_opener(_SafeRedirect)
+    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
+    with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
+        content_type = response.headers.get("Content-Type", "")
+        if "text/html" not in content_type and "text/plain" not in content_type:
+            raise ValueError(f"Unsupported content type: {content_type}")
+        raw = response.read(MAX_BYTES + 1)
+        if len(raw) > MAX_BYTES:
+            raw = raw[:MAX_BYTES]
+        charset = response.headers.get_content_charset() or "utf-8"
+        return raw.decode(charset, errors="replace"), response.geturl()
+
+
+class _SearchParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.results: list[dict[str, str]] = []
+        self._anchor: dict[str, str] | None = None
+        self._snippet = False
+        self._text: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        classes = attrs.get("class", "")
+        if tag == "a" and "result__a" in classes:
+            self._anchor = {"url": attrs.get("href", ""), "title": ""}
+            self._text = []
+        elif "result__snippet" in classes:
+            self._snippet = True
+            self._text = []
+
+    def handle_data(self, data):
+        if self._anchor is not None:
+            self._text.append(data)
+        elif self._snippet:
+            self._text.append(data)
+
+    def handle_endtag(self, tag):
+        if tag == "a" and self._anchor is not None:
+            self._anchor["title"] = " ".join(" ".join(self._text).split())
+            self.results.append(self._anchor)
+            self._anchor = None
+            self._text = []
+        elif self._snippet and tag in {"a", "div", "td"}:
+            if self.results and not self.results[-1].get("snippet"):
+                self.results[-1]["snippet"] = " ".join(" ".join(self._text).split())
+            self._snippet = False
+            self._text = []
+
+
+class _TextParser(HTMLParser):
+    SKIP = {"script", "style", "noscript", "svg", "header", "footer", "nav"}
+    def __init__(self):
+        super().__init__()
+        self.parts: list[str] = []
+        self.skip_depth = 0
+        self.title = ""
+        self.in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIP:
+            self.skip_depth += 1
+        if tag == "title":
+            self.in_title = True
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIP and self.skip_depth:
+            self.skip_depth -= 1
+        if tag == "title":
+            self.in_title = False
+
+    def handle_data(self, data):
+        text = " ".join(data.split())
+        if not text:
+            return
+        if self.in_title:
+            self.title += text + " "
+        if not self.skip_depth:
+            self.parts.append(text)
+
+
+def _unwrap_result_url(url: str) -> str:
+    parsed = urlparse(url)
+    if "duckduckgo.com" in (parsed.hostname or ""):
+        target = parse_qs(parsed.query).get("uddg", [None])[0]
+        if target:
+            return unquote(target)
+    return url
+
+
+class LiveWebResearchTool:
+    """Search the public web, inspect result pages, and return source-backed findings."""
+
+    name = "duckduckgo_live"
+
+    def __init__(self, max_results: int = 6):
+        self.max_results = max(1, min(max_results, 10))
+
+    def research(self, goal_title: str, description: str, scope: dict) -> list[Finding]:
+        area = str(scope.get("area") or "Ghana")
+        topic = str(scope.get("topic") or goal_title)
+        query = f"{goal_title} {topic} {area} Ghana"
+        search_url = "https://html.duckduckgo.com/html/?q=" + quote_plus(query)
+        html, _ = _read_url(search_url)
+        parser = _SearchParser()
+        parser.feed(html)
+        findings: list[Finding] = []
+        seen: set[str] = set()
+
+        for result in parser.results:
+            url = _unwrap_result_url(result.get("url", ""))
+            if not url or url in seen or not _public_http_url(url):
+                continue
+            seen.add(url)
+            title = result.get("title") or urlparse(url).netloc
+            snippet = result.get("snippet", "")
+            inspected = ""
+            try:
+                page, final_url = _read_url(url)
+                page_parser = _TextParser()
+                page_parser.feed(page)
+                inspected = " ".join(page_parser.parts)[:5000]
+                title = page_parser.title.strip() or title
+                url = final_url
+            except (HTTPError, URLError, TimeoutError, ValueError, OSError):
+                # Search snippets remain useful evidence, but are clearly labelled as such.
+                pass
+
+            excerpt = inspected or snippet
+            if not excerpt:
+                continue
+            findings.append(Finding(
+                subject=title[:300],
+                finding_type="web_research",
+                content=(
+                    f"Research goal: {goal_title}. Area: {area}. "
+                    f"Page inspection: {'successful' if inspected else 'search snippet only'}. "
+                    f"Extracted text: {excerpt}"
+                ),
+                source_url=url,
+                confidence=0.45 if inspected else 0.25,
+            ))
+            if len(findings) >= self.max_results:
+                break
+        return findings
