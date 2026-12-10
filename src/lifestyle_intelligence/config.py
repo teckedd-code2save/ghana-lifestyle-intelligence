@@ -8,6 +8,5 @@ class Settings(BaseSettings):
     milvus_uri: str = "http://localhost:19530"
     milvus_token: str | None = None
     milvus_collection: str = "lifestyle_knowledge"
-    research_execution_mode: str = "live"
 
 settings = Settings()
