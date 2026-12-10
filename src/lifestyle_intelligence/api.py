@@ -63,11 +63,10 @@ def start_goal(goal_id: str, session: Session = Depends(get_session)):
         raise HTTPException(status_code=404, detail="Goal not found")
     if goal.status == GoalStatus.running:
         raise HTTPException(status_code=409, detail="Goal is already running")
-    run = ResearchRun(goal_id=goal.id)
+    run = ResearchRun(goal_id=goal.id, status=RunStatus.queued)
+    goal.status = GoalStatus.queued
     session.add(run)
     session.commit()
-    session.refresh(run)
-    coordinator.execute(session, run)
     session.refresh(run)
     return run
 
