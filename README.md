@@ -14,7 +14,7 @@ The Lifestyle Agent consumes supported interfaces. It does not couple directly t
 
 The live-research branch contains the goal workspace, FastAPI service, PostgreSQL persistence, a separate PostgreSQL-backed worker, a free DuckDuckGo HTML discovery adapter, public-page inspection, source observations and reviewable claims. Search results are candidate evidence, not verified facts. Websites may block automated access, and every claim remains subject to human review.
 
-The agreed system still requires provider-neutral agent discovery and browser investigation, evidence-backed extraction, canonical entities and catalogues, booking capability extraction, human review, durable background execution, refresh scheduling, and consumer REST/MCP interfaces. Do not mistake the current vertical slice for the completed researcher.
+The current vertical slice now performs live public-web discovery, inspects accessible result pages, extracts candidate contact/price/booking signals, queues work for a separate PostgreSQL worker, and exposes claim review plus keyword search over approved claims. It is not yet the full product: canonical venue/branch records, reliable menu catalogues, robust booking workflows, worker lease recovery and scheduling, MCP, and production deployment remain outstanding.
 
 ## Local development
 
