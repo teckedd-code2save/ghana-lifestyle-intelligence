@@ -4,33 +4,45 @@
 
 The Agent Researcher is the knowledge producer. Lifestyle Agent and other approved consumers are knowledge clients. Consumers integrate through supported interfaces, never by reading internal database tables.
 
-## REST resource families
+## Implemented REST surface
 
-The API will expose versioned resources under `/api/v1`:
+The current branch provides the first evidence-to-review-to-consumer flow:
 
-- `/research/goals`, `/research/runs`: create reusable goals, start runs, inspect progress and results.
+- `POST /api/observations`: register a source observation with URL, capture metadata, content hash, excerpt and observed time.
+- `POST /api/observations/{id}/claims`: attach a structured extracted claim to that source observation.
+- `GET /api/claims`: list extracted claims, optionally filtered by review status.
+- `PATCH /api/claims/{id}/review`: approve, reject or return a claim to review.
+- `GET /api/knowledge/claims`: return approved claims for a consuming application.
+- `GET /docs`: interactive OpenAPI contract.
+
+Claims are not canonical entities yet. This first consumer feed intentionally exposes approved claims with their source URL and observation timestamp. It does not claim to be the final Lifestyle Agent search API.
+
+Research-goal endpoints currently support creating goals, selecting them for execution, inspecting runs and viewing findings. The current execution tool is a labelled fixture, not live web discovery.
+
+## Target REST resource families
+
+The stable, versioned consumer API will grow to include:
+
 - `/knowledge/search`: keyword, geographic and eventually semantic retrieval with structured filters.
 - `/entities/{id}`: canonical entity and branch/location details.
-- `/entities/{id}/catalogues`: menus, items, variants and listed prices with source and verification dates.
-- `/entities/{id}/booking-capabilities`: discovered booking channels, entry points, required fields and inspection state.
+- `/entities/{id}/catalogues`: menus, items, variants and listed prices with currency, source and verification dates.
+- `/entities/{id}/booking-capabilities`: actionable booking channels, entry points, required fields and inspection state.
 - `/events`: event discovery with schedule, venue and source freshness.
 - `/sources/{id}/freshness`: source and field-level observation state for authorized consumers.
 - `/contributions` and `/review`: protected submission and curation workflows.
 
-These are target contracts. Endpoints must not return invented entities or fixtures as real Ghana knowledge.
-
 ## MCP tool surface
 
-The MCP adapter should expose the same capabilities as narrow tools:
+The MCP adapter should expose the same domain capabilities as narrow tools:
 
-- `search_ghana_lifestyle`: search canonical knowledge using location, category, occasion, budget and other supported filters.
+- `search_ghana_lifestyle`: search canonical knowledge using location, category, occasion, budget and supported filters.
 - `get_lifestyle_entity`: retrieve one canonical entity and its branches.
 - `get_menu_and_prices`: retrieve a catalogue with currency, listed/availability state, source and last-verified timestamps.
-- `get_booking_options`: retrieve actionable booking channels and the state of each inspection.
+- `get_booking_options`: retrieve actionable booking channels and inspection state.
 - `search_events`: find events by place, date range and type.
 - `report_information`: submit a correction or flag for human review.
 
-Research administration tools such as creating goals or starting refreshes should be separately permissioned from consumer search tools.
+Research administration tools such as creating goals or starting refreshes must be separately permissioned from consumer search tools. MCP is a planned adapter, not yet implemented in this branch.
 
 ## Response trust metadata
 
@@ -46,7 +58,7 @@ Do not collapse listed price into current price, discovered URL into working boo
 
 ## Compatibility
 
-- Version the REST and MCP contracts.
+- Version REST and MCP contracts before external production distribution.
 - Keep stable canonical IDs across revisions and merges.
 - Treat vector search as an implementation detail. Consumers receive canonical records, not Milvus IDs.
 - Return explicit unknown or stale states rather than guessing.
