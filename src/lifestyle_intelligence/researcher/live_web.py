@@ -1,19 +1,15 @@
-"""Free, provider-neutral web research using DuckDuckGo HTML and direct page inspection.
-
-This adapter deliberately has no API-key dependency. It is a starter acquisition provider,
-not a guarantee that every search engine or target website will permit automated access.
-"""
+"""Free public-web discovery and page inspection for Ghana lifestyle research."""
 from __future__ import annotations
 
 import ipaddress
+import re
 import socket
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote_plus, urlparse
+from urllib.parse import parse_qs, quote_plus, urljoin, urlparse
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from lifestyle_intelligence.researcher.tools import Finding
-
 
 USER_AGENT = "GhanaLifestyleResearchBot/0.1 (+https://github.com/teckedd-code2save/ghana-lifestyle-intelligence)"
 MAX_BYTES = 1_000_000
@@ -97,24 +93,33 @@ class _SearchParser(HTMLParser):
 
 class _TextParser(HTMLParser):
     SKIP = {"script", "style", "noscript", "svg", "header", "footer", "nav"}
+
     def __init__(self):
         super().__init__()
         self.parts: list[str] = []
         self.skip_depth = 0
         self.title = ""
         self.in_title = False
+        self.links: list[dict[str, str]] = []
+        self._link: dict[str, str] | None = None
 
     def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
         if tag in self.SKIP:
             self.skip_depth += 1
         if tag == "title":
             self.in_title = True
+        if tag == "a" and attrs.get("href"):
+            self._link = {"url": attrs["href"], "text": ""}
 
     def handle_endtag(self, tag):
         if tag in self.SKIP and self.skip_depth:
             self.skip_depth -= 1
         if tag == "title":
             self.in_title = False
+        if tag == "a" and self._link is not None:
+            self.links.append(self._link)
+            self._link = None
 
     def handle_data(self, data):
         text = " ".join(data.split())
@@ -122,6 +127,8 @@ class _TextParser(HTMLParser):
             return
         if self.in_title:
             self.title += text + " "
+        if self._link is not None:
+            self._link["text"] += text + " "
         if not self.skip_depth:
             self.parts.append(text)
 
@@ -131,19 +138,59 @@ def _unwrap_result_url(url: str) -> str:
         url = "https:" + url
     parsed = urlparse(url)
     if "duckduckgo.com" in (parsed.hostname or ""):
-        target = parse_qs(parsed.query).get("uddg", [None])[0]
-        if target:
-            return target
+        return parse_qs(parsed.query).get("uddg", [url])[0]
     return url
 
 
 class LiveWebResearchTool:
-    """Search the public web, inspect result pages, and return source-backed findings."""
+    """Search public web results, inspect pages and extract candidate operational facts."""
 
     name = "duckduckgo_live"
 
     def __init__(self, max_results: int = 6):
         self.max_results = max(1, min(max_results, 10))
+
+    @staticmethod
+    def _extract_attributes(text: str, links: list[dict[str, str]], base_url: str) -> dict:
+        emails = sorted(set(re.findall(r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}", text, re.I)))
+        phones = sorted(set(re.findall(r"(?:\+233|0)\s?\d(?:[\s-]?\d){8,9}", text)))
+        price_pattern = re.compile(
+            r"(?:GH₵|GH¢|GHS|₵)\s?\d{1,5}(?:[.,]\d{2})?|\b\d{1,5}\s?(?:GHS|cedis?)\b",
+            re.I,
+        )
+        prices = []
+        for match in price_pattern.finditer(text):
+            start, end = max(0, match.start() - 90), min(len(text), match.end() + 50)
+            prices.append({"listed_price_text": match.group(0), "context": text[start:end]})
+
+        booking_links = []
+        for link in links:
+            target = link.get("url", "").strip()
+            label = link.get("text", "").strip()
+            lowered = (target + " " + label).lower()
+            if any(word in lowered for word in ("book", "reserv", "whatsapp", "wa.me", "contact", "order")):
+                target = urljoin(base_url, target)
+                if _public_http_url(target):
+                    booking_links.append({"label": label[:160], "url": target})
+
+        lowered_text = text.lower()
+        channels = []
+        if "whatsapp" in lowered_text or "wa.me" in lowered_text:
+            channels.append("whatsapp")
+        if phones or any(word in lowered_text for word in ("call us", "call to book", "telephone")):
+            channels.append("phone")
+        if emails or "mailto:" in lowered_text:
+            channels.append("email")
+        if booking_links or any(word in lowered_text for word in ("book now", "reservations", "make a reservation")):
+            channels.append("website")
+        return {
+            "emails": emails,
+            "phones": phones,
+            "listed_prices": prices[:40],
+            "booking_links": booking_links[:20],
+            "booking_channels_mentioned": channels,
+            "menu_page_candidate": any(word in lowered_text for word in ("menu", "food menu", "drinks menu")),
+        }
 
     def research(self, goal_title: str, description: str, scope: dict) -> list[Finding]:
         area = str(scope.get("area") or "Ghana")
@@ -154,10 +201,12 @@ class LiveWebResearchTool:
         parser = _SearchParser()
         parser.feed(html)
         if not parser.results:
-            raise RuntimeError("Search provider returned no parseable results; it may be throttling or presenting a bot check.")
+            raise RuntimeError(
+                "Search provider returned no parseable results; it may be throttling or presenting a bot check."
+            )
+
         findings: list[Finding] = []
         seen: set[str] = set()
-
         for result in parser.results:
             url = _unwrap_result_url(result.get("url", ""))
             if not url or url in seen or not _public_http_url(url):
@@ -166,6 +215,7 @@ class LiveWebResearchTool:
             title = result.get("title") or urlparse(url).netloc
             snippet = result.get("snippet", "")
             inspected = ""
+            attributes = self._extract_attributes(snippet, [], url)
             try:
                 page, final_url = _read_url(url)
                 page_parser = _TextParser()
@@ -173,8 +223,8 @@ class LiveWebResearchTool:
                 inspected = " ".join(page_parser.parts)[:5000]
                 title = page_parser.title.strip() or title
                 url = final_url
+                attributes = self._extract_attributes(inspected, page_parser.links, final_url)
             except (HTTPError, URLError, TimeoutError, ValueError, OSError):
-                # Search snippets remain useful evidence, but are clearly labelled as such.
                 pass
 
             excerpt = inspected or snippet
@@ -190,6 +240,7 @@ class LiveWebResearchTool:
                 ),
                 source_url=url,
                 confidence=0.45 if inspected else 0.25,
+                attributes=attributes,
             ))
             if len(findings) >= self.max_results:
                 break
