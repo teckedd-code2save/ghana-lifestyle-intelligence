@@ -89,8 +89,10 @@ def get_findings(run_id: str, session: Session = Depends(get_session)):
 
 @router.post("/observations", response_model=SourceObservationRead, status_code=201)
 def create_observation(payload: SourceObservationCreate, session: Session = Depends(get_session)):
+    observation_data = payload.model_dump(exclude={"observed_at"})
+    observation_data["source_url"] = str(payload.source_url)
     observation = SourceObservation(
-        **payload.model_dump(exclude={"observed_at"}),
+        **observation_data,
         observed_at=payload.observed_at or datetime.now(timezone.utc),
     )
     session.add(observation)
