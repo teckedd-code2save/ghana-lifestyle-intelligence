@@ -1,10 +1,30 @@
-from fastapi import APIRouter, Depends, HTTPException
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from lifestyle_intelligence.db import get_session
-from lifestyle_intelligence.models import GoalStatus, ResearchGoal, ResearchRun, ResearchFinding
-from lifestyle_intelligence.schemas import GoalCreate, GoalRead, RunRead, FindingRead
+from lifestyle_intelligence.models import (
+    ExtractedClaim,
+    GoalStatus,
+    ResearchFinding,
+    ResearchGoal,
+    ResearchRun,
+    ReviewStatus,
+    SourceObservation,
+)
+from lifestyle_intelligence.schemas import (
+    ClaimReview,
+    ExtractedClaimCreate,
+    ExtractedClaimRead,
+    FindingRead,
+    GoalCreate,
+    GoalRead,
+    RunRead,
+    SourceObservationCreate,
+    SourceObservationRead,
+)
 from lifestyle_intelligence.researcher.coordinator import ResearchCoordinator
 
 router = APIRouter(prefix="/api")
@@ -47,8 +67,6 @@ def start_goal(goal_id: str, session: Session = Depends(get_session)):
     session.add(run)
     session.commit()
     session.refresh(run)
-    # Synchronous demo execution keeps this first vertical slice simple.
-    # Move long-running provider calls to a durable worker queue in the next milestone.
     coordinator.execute(session, run)
     session.refresh(run)
     return run
@@ -67,3 +85,101 @@ def get_findings(run_id: str, session: Session = Depends(get_session)):
     if session.get(ResearchRun, run_id) is None:
         raise HTTPException(status_code=404, detail="Run not found")
     return list(session.scalars(select(ResearchFinding).where(ResearchFinding.run_id == run_id)))
+
+
+@router.post("/observations", response_model=SourceObservationRead, status_code=201)
+def create_observation(payload: SourceObservationCreate, session: Session = Depends(get_session)):
+    observation = SourceObservation(
+        **payload.model_dump(exclude={"observed_at"}),
+        observed_at=payload.observed_at or datetime.now(timezone.utc),
+    )
+    session.add(observation)
+    session.commit()
+    session.refresh(observation)
+    return observation
+
+
+@router.post(
+    "/observations/{observation_id}/claims",
+    response_model=ExtractedClaimRead,
+    status_code=201,
+)
+def create_claim(
+    observation_id: str,
+    payload: ExtractedClaimCreate,
+    session: Session = Depends(get_session),
+):
+    observation = session.get(SourceObservation, observation_id)
+    if observation is None:
+        raise HTTPException(status_code=404, detail="Source observation not found")
+    claim = ExtractedClaim(observation_id=observation_id, **payload.model_dump())
+    session.add(claim)
+    session.commit()
+    session.refresh(claim)
+    return {
+        **{column.name: getattr(claim, column.name) for column in ExtractedClaim.__table__.columns},
+        "source_url": observation.source_url,
+        "observed_at": observation.observed_at,
+    }
+
+
+def _claim_response(claim: ExtractedClaim) -> dict:
+    return {
+        **{column.name: getattr(claim, column.name) for column in ExtractedClaim.__table__.columns},
+        "source_url": claim.observation.source_url,
+        "observed_at": claim.observation.observed_at,
+    }
+
+
+@router.get("/claims", response_model=list[ExtractedClaimRead])
+def list_claims(
+    review_status: ReviewStatus | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+):
+    statement = select(ExtractedClaim).options(joinedload(ExtractedClaim.observation))
+    if review_status is not None:
+        statement = statement.where(ExtractedClaim.review_status == review_status)
+    claims = session.scalars(
+        statement.order_by(ExtractedClaim.created_at.desc()).limit(limit).offset(offset)
+    ).all()
+    return [_claim_response(claim) for claim in claims]
+
+
+@router.patch("/claims/{claim_id}/review", response_model=ExtractedClaimRead)
+def review_claim(
+    claim_id: str,
+    payload: ClaimReview,
+    session: Session = Depends(get_session),
+):
+    claim = session.scalar(
+        select(ExtractedClaim)
+        .options(joinedload(ExtractedClaim.observation))
+        .where(ExtractedClaim.id == claim_id)
+    )
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found")
+    claim.review_status = ReviewStatus(payload.status)
+    claim.review_note = payload.note
+    claim.reviewed_at = datetime.now(timezone.utc)
+    session.commit()
+    session.refresh(claim)
+    return _claim_response(claim)
+
+
+@router.get("/knowledge/claims", response_model=list[ExtractedClaimRead])
+def list_approved_knowledge(
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+):
+    claims = session.scalars(
+        select(ExtractedClaim)
+        .options(joinedload(ExtractedClaim.observation))
+        .where(ExtractedClaim.review_status == ReviewStatus.approved)
+        .order_by(ExtractedClaim.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return [_claim_response(claim) for claim in claims]
