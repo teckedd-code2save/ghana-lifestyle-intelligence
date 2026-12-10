@@ -26,10 +26,8 @@ from lifestyle_intelligence.schemas import (
     SourceObservationCreate,
     SourceObservationRead,
 )
-from lifestyle_intelligence.researcher.coordinator import ResearchCoordinator
 
 router = APIRouter(prefix="/api")
-coordinator = ResearchCoordinator()
 
 
 @router.get("/goals", response_model=list[GoalRead])
