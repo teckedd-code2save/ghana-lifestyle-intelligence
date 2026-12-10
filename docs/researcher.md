@@ -40,7 +40,7 @@ Run locally with `docker compose up --build -d`. Compose starts PostgreSQL, the 
 ## Known limitations
 
 - The first live adapter uses one free search provider. Search engine throttling, bot checks, network restrictions and site terms can limit coverage.
-- Extraction currently captures page text as evidence. It is not yet a domain-specific menu, price, booking-form or contact extractor.
+- Extraction captures page text and candidate emails, Ghanaian phone numbers, listed-price strings with nearby context, menu-page signals, booking links and mentioned booking channels. These are heuristic candidates, not normalized catalogue entries or verified booking capabilities.
 - Findings are evidence-backed claims, not canonical venue records. Entity resolution, branch modelling and catalogues remain outstanding.
 - The worker queue is durable in PostgreSQL, but lease expiry, retry policy, dead-letter handling and scheduler-driven refresh are not implemented yet.
 - No booking is submitted. Discovered links are not represented as confirmed reservations.
@@ -50,6 +50,6 @@ Run locally with `docker compose up --build -d`. Compose starts PostgreSQL, the 
 1. Add structured extraction for venue identity, menus, prices, contact details, media and booking channels.
 2. Add canonical entities, branches, catalogues and field-level freshness.
 3. Add worker leases, retries, run cancellation and scheduler refresh.
-4. Add a curation workspace beyond the review API.
-5. Add consumer search REST and MCP adapters over approved canonical records.
-6. Evaluate embeddings and vector indexing against real data before making Milvus mandatory.
+4. Add canonical entity/branch identity and normalized menu catalogues.
+5. Add robust booking capability inspection and form-field extraction.
+6. Add MCP adapters over the approved knowledge service and evaluate embeddings against real data.
