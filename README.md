@@ -12,7 +12,7 @@ The Lifestyle Agent consumes supported interfaces. It does not couple directly t
 
 ## Current implementation status
 
-The current branch contains the initial goal workspace, FastAPI service, PostgreSQL persistence, researcher coordinator, demo fixture, container packaging and CI. The demo fixture is only for exercising the workflow. It is not live discovery and does not represent verified Ghana business information.
+The live-research branch contains the goal workspace, FastAPI service, PostgreSQL persistence, a separate PostgreSQL-backed worker, a free DuckDuckGo HTML discovery adapter, public-page inspection, source observations and reviewable claims. Search results are candidate evidence, not verified facts. Websites may block automated access, and every claim remains subject to human review.
 
 The agreed system still requires provider-neutral agent discovery and browser investigation, evidence-backed extraction, canonical entities and catalogues, booking capability extraction, human review, durable background execution, refresh scheduling, and consumer REST/MCP interfaces. Do not mistake the current vertical slice for the completed researcher.
 
@@ -25,6 +25,7 @@ docker compose up --build -d
 ```
 
 - Workspace: http://localhost:8000
+- Research worker: separate `researcher` container polls the PostgreSQL queue
 - API documentation: http://localhost:8000/docs
 - Health: http://localhost:8000/health
 
