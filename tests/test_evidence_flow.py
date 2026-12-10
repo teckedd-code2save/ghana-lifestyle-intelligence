@@ -46,3 +46,7 @@ def test_observation_claim_review_and_consumer_feed():
         assert published.status_code == 200
         assert len(published.json()) == 1
         assert published.json()[0]["value"]["currency"] == "GHS"
+
+        searched = client.get("/api/knowledge/search", params={"q": "waakye"})
+        assert searched.status_code == 200
+        assert any(item["subject"] == "Example venue" for item in searched.json())
