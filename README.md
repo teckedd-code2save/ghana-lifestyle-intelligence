@@ -1,21 +1,22 @@
 # Ghana Lifestyle Intelligence
 
-A Ghana-focused knowledge and research platform for food, venues, menus, prices, events, getaways and experiences.
+A Ghana-focused knowledge service for food, venues, menus, prices, booking methods, events, getaways and experiences.
 
-The **Agent Researcher** builds and maintains the knowledge base. A future **Lifestyle Agent** will use that knowledge for discovery and planning.
+## Product boundary
 
-## Current milestone
+- **Agent Researcher** builds and maintains the knowledge base through reusable research goals.
+- **Lifestyle Agent** consumes that knowledge for discovery and planning.
+- **Curation workspace** lets people verify, correct and flag information.
 
-- Goal-driven research workspace.
-- FastAPI service and PostgreSQL persistence.
-- Deterministic demo researcher for exercising the workflow without paid APIs.
-- Docker Compose deployment with persistent PostgreSQL storage.
-- Optional Milvus profile for later semantic-index experiments.
-- GitHub Actions tests.
+The Lifestyle Agent consumes supported interfaces. It does not couple directly to researcher tables, search vendors or vector-store internals.
 
-**Important:** the current researcher emits clearly labelled workflow fixtures. It does not yet perform live web discovery or verify real businesses, menus or prices.
+## Current implementation status
 
-## Run locally
+The current branch contains the initial goal workspace, FastAPI service, PostgreSQL persistence, researcher coordinator, demo fixture, container packaging and CI. The demo fixture is only for exercising the workflow. It is not live discovery and does not represent verified Ghana business information.
+
+The agreed system still requires provider-neutral agent discovery and browser investigation, evidence-backed extraction, canonical entities and catalogues, booking capability extraction, human review, durable background execution, refresh scheduling, and consumer REST/MCP interfaces. Do not mistake the current vertical slice for the completed researcher.
+
+## Local development
 
 Requirements: Docker Engine and Docker Compose.
 
@@ -23,50 +24,50 @@ Requirements: Docker Engine and Docker Compose.
 docker compose up --build -d
 ```
 
-Open http://localhost:8000. API docs are at http://localhost:8000/docs and health at http://localhost:8000/health.
+- Workspace: http://localhost:8000
+- API documentation: http://localhost:8000/docs
+- Health: http://localhost:8000/health
 
-The default database password is for local development only. Set a strong `POSTGRES_PASSWORD` before exposing the service beyond localhost. PostgreSQL data persists in the `postgres_data` volume.
+PostgreSQL data persists in the `postgres_data` volume. The default password is for local development only. Set `POSTGRES_PASSWORD` through a local environment file or deployment secret manager before using a shared environment.
 
-To stop without deleting data:
+Stop services without deleting data:
 
 ```bash
 docker compose down
 ```
 
-To deliberately delete local database data:
+Delete local database data only when deliberately resetting the environment:
 
 ```bash
 docker compose down -v
 ```
 
-## Optional vector infrastructure
+## Architecture
 
-Milvus is not required for the current researcher test. It is intentionally excluded from the default startup because it adds substantial memory and storage overhead.
+See:
+- [System architecture](docs/architecture.md)
+- [Agent Researcher](docs/researcher.md)
+- [Deployment and distribution](docs/deployment-and-distribution.md)
+- [Consumer integration contract](docs/consumer-integration.md)
 
-```bash
-docker compose --profile vector up -d
-```
-
-PostgreSQL remains canonical. Milvus will be a derived index after embedding and indexing workflows are implemented.
+PostgreSQL remains the canonical store. PostGIS and pg_trgm support geographic and duplicate matching. The vector index remains replaceable and derived; Milvus must be evaluated against pgvector with the actual workload before becoming mandatory. Source documents and media are stored separately from vector records.
 
 ## Deployment and distribution
 
-The same Docker image and Compose definition are used for local testing and hosted deployment. The app listens on port 8000 and exposes `/health` for runtime checks. Keep PostgreSQL private to the Compose network and persist its volume. Do not publish database, etcd, MinIO or Milvus ports on a public host.
+The application is packaged as a container and the Compose topology supports local integration. Production deployment is a separate release gate requiring migrations, persistent source/media storage, secrets, backups, access controls, monitoring, and worker/scheduler health.
 
-For a hosted demo:
-1. Connect this GitHub repository to the deployment platform.
-2. Point a dedicated hostname's DNS to the chosen host.
-3. Set a strong database password through the platform's secret/environment manager.
-4. Deploy the `app` service on port 8000 with `/health` as its health path.
-5. Verify the public workspace, API docs, goal creation, research run and persisted history.
+The service is distributed to consuming applications through versioned REST and MCP interfaces. The Lifestyle Agent is the first intended consumer. Public data exports or open access are not assumed; source terms, media rights, privacy and abuse controls govern any broader distribution.
 
-The initial release uses the demo researcher. Live discovery providers, real evidence extraction, user accounts, rate limits, backups, migrations and production security controls are not yet implemented. Do not treat this build as production-ready or publish it as a source of verified Ghana business information.
+No production host, cloud, domain or paid acquisition provider is selected by this repository. Deploy only to an explicitly approved environment.
 
-## Architecture principles
+## Design constraints
 
-- PostgreSQL is the authoritative store.
-- Vector search is replaceable and secondary.
-- Research observations, extracted claims and approved facts remain distinct.
-- Acquisition providers are adapters, not core dependencies.
-- Human review governs uncertain or consequential changes.
-- No paid API is required to run the current demo.
+- Keep the first release modular. No Kafka, Kubernetes, Redis or microservice fleet.
+- Research goals describe what to learn; the orchestrator chooses how to investigate.
+- General web discovery is delegated to replaceable agent/tool integrations.
+- Preserve source observations, extracted claims and approved canonical facts as distinct records.
+- Preserve actionable booking paths, channels, form requirements and inspection state, not merely URLs.
+- Do not infer current prices or availability from old listings.
+- PostgreSQL is authoritative; vector search is a derived projection.
+- No paid acquisition provider is a core dependency.
+- Never submit a booking, order or message without explicit user approval.
