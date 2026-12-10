@@ -36,7 +36,7 @@ def list_goal_runs(goal_id: str, session: Session = Depends(get_session)):
     ))
 
 
-@router.post("/goals/{goal_id}/start", response_model=RunRead, status_code=202)
+@router.post("/goals/{goal_id}/start", response_model=RunRead)
 def start_goal(goal_id: str, session: Session = Depends(get_session)):
     goal = session.get(ResearchGoal, goal_id)
     if goal is None:
