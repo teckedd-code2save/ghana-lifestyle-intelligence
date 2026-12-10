@@ -29,11 +29,27 @@ Represent booking as a capability, not merely a URL:
 
 Distinguish discovered, inspected, preparable, submitted and confirmed. Never claim a booking is confirmed merely because a form was found or submitted.
 
-## Next steps
+## Current live execution path
 
-1. Add provider-neutral web search and browser interfaces.
-2. Add entity identity and source-observation models.
-3. Implement structured extraction for booking, menu, contact and media.
-4. Add review endpoints and a curation UI.
-5. Add embedding generation and Milvus indexing.
-6. Move long-running research into a PostgreSQL-backed worker queue.
+The live-research branch uses a separate worker process and a PostgreSQL-backed run queue. The API enqueues work; the worker claims queued runs with row locking and `SKIP LOCKED`, then invokes the provider adapter. The default adapter uses DuckDuckGo's HTML results and attempts to inspect each public result page. It has no paid API-key requirement.
+
+Each inspected result is persisted as a research finding, source observation and extracted claim. Claims enter `needs_review`; only approved claims are returned by the approved knowledge feed. Search snippets are lower-confidence evidence than successfully inspected pages. A failed or blocked page is not silently represented as inspected.
+
+Run locally with `docker compose up --build -d`. Compose starts PostgreSQL, the API and the independent researcher worker. The workspace polls run status and displays source links and extracted evidence.
+
+## Known limitations
+
+- The first live adapter uses one free search provider. Search engine throttling, bot checks, network restrictions and site terms can limit coverage.
+- Extraction currently captures page text as evidence. It is not yet a domain-specific menu, price, booking-form or contact extractor.
+- Findings are evidence-backed claims, not canonical venue records. Entity resolution, branch modelling and catalogues remain outstanding.
+- The worker queue is durable in PostgreSQL, but lease expiry, retry policy, dead-letter handling and scheduler-driven refresh are not implemented yet.
+- No booking is submitted. Discovered links are not represented as confirmed reservations.
+
+## Next engineering steps
+
+1. Add structured extraction for venue identity, menus, prices, contact details, media and booking channels.
+2. Add canonical entities, branches, catalogues and field-level freshness.
+3. Add worker leases, retries, run cancellation and scheduler refresh.
+4. Add a curation workspace beyond the review API.
+5. Add consumer search REST and MCP adapters over approved canonical records.
+6. Evaluate embeddings and vector indexing against real data before making Milvus mandatory.
