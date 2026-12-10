@@ -1,29 +1,54 @@
 # Architecture
 
-## Product split
+## Product boundary
 
-- Agent Researcher builds and maintains knowledge through explicit research goals.
-- Lifestyle Agent consumes accumulated knowledge to answer discovery requests and help people act.
+- **Agent Researcher** builds and maintains the knowledge base through reusable research goals.
+- **Lifestyle Agent** consumes that maintained knowledge for discovery and planning.
+- **Curation workspace** lets people verify, correct and flag information.
 
-## First implementation
+The Agent Researcher is a standalone knowledge service. Consumers integrate through REST and MCP contracts, not direct database or vector-store access.
 
-A modular monolith with FastAPI, SQLAlchemy persistence, a research coordinator and replaceable research-tool interfaces.
+## Runtime architecture
 
-- PostgreSQL is canonical for goals, runs, findings and later entities, claims, source evidence, menus, booking capabilities and media metadata.
-- Milvus is a derived semantic index. Vector records carry canonical IDs; search results are resolved against PostgreSQL before presentation.
-- Source documents and downloaded media belong in object/file storage, not vector records.
-- Acquisition providers are adapters, never core dependencies.
+Start as a modular application, not a fleet of microservices.
+
+- PostgreSQL is canonical for research goals/runs, source observations, extracted claims, entities, branches, catalogues, booking capabilities, event schedules, verification, freshness and audit history.
+- PostGIS and pg_trgm support geographic matching and duplicate candidates.
+- Source documents and downloaded media live in durable object/file storage; PostgreSQL stores metadata and references.
+- Milvus is a candidate derived semantic index. Benchmark it against pgvector using the expected search workload before making it mandatory. Vector rows carry canonical IDs and revisions.
+- A PostgreSQL-backed worker queue handles long-running research and refresh jobs. Workers claim jobs with row locking, retries and idempotency.
+- A scheduler enqueues work due under field-level freshness policies. It does not crawl all sources on every scheduler tick.
 
 ## Research lifecycle
 
-Goal -> run -> discover -> investigate -> extract -> evaluate -> persist findings -> index -> review.
+Goal -> plan -> discover -> inspect -> extract -> resolve identity -> evaluate -> persist source observations and claims -> human review -> update canonical records -> publish derived indexes.
 
-The demo tool emits a clearly labelled workflow fixture, not factual business claims. Real connectors must attach source evidence and observation timestamps. Findings begin in needs_review; discovery alone does not establish truth.
+Research goals are reusable definitions with scope, expected fields, status, completion, refresh policy and run history. Selecting a goal starts a run; recurring refreshes reuse the same goal.
+
+General web discovery and browser investigation are tool integrations. Search vendors and agent frameworks are replaceable adapters, not core dependencies. The system should focus its structured extraction on useful Ghana lifestyle information, especially menus/prices, contacts, media, and actionable booking channels, forms and required fields.
+
+Source observations, AI-extracted claims and approved canonical facts are separate. A discovered page is evidence, not verification. Preserve competing claims and observed timestamps rather than silently overwriting values.
+
+## Distribution
+
+- REST is the stable application integration surface.
+- MCP exposes focused tools over the same domain services.
+- The Lifestyle Agent is the first consumer; it does not read internal tables.
+- The human workspace handles goal management and curation.
+- Broader exports/public distribution require source licensing, media rights, privacy and abuse review.
+
+See [deployment and distribution](deployment-and-distribution.md) and [consumer integration](consumer-integration.md).
 
 ## Change propagation
 
-When canonical entities are introduced, writes should create a transactional outbox event in the same PostgreSQL transaction. Idempotent consumers update Milvus and other derived indexes. Indexed records carry the canonical revision they represent. Reconciliation detects missed or stale projections.
+Canonical writes create transactional outbox events in the same PostgreSQL transaction. Idempotent consumers update Milvus and other derived indexes. Indexed records carry the canonical revision they represent. Reconciliation detects missed or stale projections.
+
+## Deployment constraints
+
+Use the same versioned application image across local, test and production environments. Configuration and secrets are environment-specific. Keep databases and source/media stores private and persistent. Production readiness requires migrations, backup/restore, access controls, observability and worker/scheduler health.
+
+No production cloud, host, domain or paid acquisition provider is selected here.
 
 ## Deliberate non-goals
 
-No Kafka, Kubernetes, paid search dependency, autonomous booking submission, or swarm of independent LLM agents.
+No Kafka, Kubernetes, Redis, microservice fleet, paid search dependency, autonomous booking submission or swarm of independent LLM agents.
