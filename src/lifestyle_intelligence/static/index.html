@@ -25,6 +25,12 @@ button{font:inherit;border:0;border-radius:10px;padding:12px 16px;cursor:pointer
 #status{font-size:13px;color:#64746b}.run{padding:14px 0;border-top:1px solid #edf0ed}.run:first-child{border-top:0}
 .tag{font-size:11px;padding:4px 8px;border-radius:99px;background:#edf3ee;color:#41634e}
 .run p{margin:7px 0 0;color:#718078;font-size:13px}.empty{padding:20px;text-align:center;color:#849087;font-size:13px}
+.metric-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}.metric{background:#f7faf7;border:1px solid #e7eee8;border-radius:13px;padding:13px}
+.metric strong{display:block;font-size:23px;letter-spacing:-.04em;color:#173e32}.metric span{font-size:12px;color:#78857e}
+.coverage-columns{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:22px;margin-top:20px}
+.coverage-row{display:grid;grid-template-columns:125px 1fr 35px;gap:9px;align-items:center;margin:11px 0;font-size:12px;color:#617168}
+.track{height:9px;background:#edf2ee;border-radius:99px;overflow:hidden}.fill{height:100%;background:#4b8a68;border-radius:99px}
+.coverage-title{font-size:13px;font-weight:700;margin:0 0 12px;color:#34483d}
 @media(max-width:600px){.shell{padding:22px 15px 48px}header{margin-bottom:38px}.actions{align-items:stretch;flex-direction:column}.actions button{width:100%}}
 </style>
 </head>
@@ -124,29 +130,52 @@ async function refreshClaims(){
  }catch(e){box.innerHTML='<div class="empty">Could not load claims for review.</div>'}
 }
 
-async function searchKnowledge(){
- const query=document.querySelector("#knowledgeQuery").value.trim();
- const box=document.querySelector("#knowledgeResults");
- if(query.length<2){box.innerHTML='<div class="empty">Enter at least two characters.</div>';return}
- box.innerHTML='<div class="empty">Searching the knowledge base…</div>';
+async function refreshCoverage(){
+ const box=document.querySelector("#coverage");
  try{
-  const [claimsResponse,entitiesResponse]=await Promise.all([
-   fetch("/api/knowledge/hybrid-search?q="+encodeURIComponent(query)),
-   fetch("/api/knowledge/semantic-entities?q="+encodeURIComponent(query))
-  ]);
-  const claims=claimsResponse.ok?await claimsResponse.json():{results:[],semantic_available:false};
-  const entities=entitiesResponse.ok?await entitiesResponse.json():[];
-  let html='<p class="muted">Semantic index: '+(claims.semantic_available?'available':'unavailable, keyword fallback')+'</p>';
-  if(!claims.results.length&&!entities.length){html+='<div class="empty">No matching approved knowledge yet.</div>'}
-  for(const entity of entities){html+='<div class="run"><strong>'+escapeHtml(entity.canonical_name)+'</strong> <span class="tag">'+escapeHtml(entity.entity_type)+'</span><p>'+escapeHtml(entity.description||"")+'</p><p>'+escapeHtml(JSON.stringify(entity.location||{}))+'</p><a href="/api/entities/'+encodeURIComponent(entity.id)+'/graph" target="_blank" rel="noopener noreferrer">Open entity graph ↗</a></div>'}
-  for(const claim of claims.results||[]){html+='<div class="run"><strong>'+escapeHtml(claim.subject)+'</strong> <span class="tag">'+escapeHtml(claim.retrieval_sources.join(" + "))+'</span><p>'+escapeHtml(JSON.stringify(claim.value).slice(0,700))+'</p><p><a href="'+escapeHtml(claim.source_url)+'" target="_blank" rel="noopener noreferrer">Evidence source ↗</a></p></div>'}
-  box.innerHTML=html;
+  const response=await fetch("/api/knowledge/coverage");if(!response.ok)throw Error("Coverage unavailable");
+  const d=await response.json(),t=d.totals||{},types=d.entity_types||[];
+  const cards=[["Entities",t.active_entities],["Sources",t.sources],["Claims",t.claims],["Approved",t.approved_claims],["Menu items",t.menu_items],["Events",t.events],["Contacts",t.contacts],["Booking options",t.booking_capabilities]];
+  let out='<div class="metric-grid">'+cards.map(([label,value])=>'<div class="metric"><strong>'+Number(value||0).toLocaleString()+'</strong><span>'+label+'</span></div>').join("")+'</div>';
+  out+='<div class="coverage-columns"><div><p class="coverage-title">What the system knows</p>';
+  const typeMax=Math.max(1,...types.map(x=>x.count));
+  for(const row of types)out+='<div class="coverage-row"><span>'+escapeHtml(row.type)+'</span><div class="track"><div class="fill" style="width:'+(row.count/typeMax*100)+'%"></div></div><strong>'+row.count+'</strong></div>';
+  out+='</div><div><p class="coverage-title">Entity information coverage</p>';
+  for(const row of d.entity_coverage||[])out+='<div class="coverage-row"><span>'+escapeHtml(row.label)+'</span><div class="track"><div class="fill" style="width:'+row.percent+'%"></div></div><strong>'+row.percent+'%</strong></div>';
+  out+='</div><div><p class="coverage-title">Geographic coverage</p>';
+  const cities=d.geography?.top_cities||[],cityMax=Math.max(1,...cities.map(x=>x.entities));
+  if(!cities.length)out+='<p class="muted">No city-level locations recorded yet.</p>';
+  for(const place of cities)out+='<div class="coverage-row"><span>'+escapeHtml(place.name)+'</span><div class="track"><div class="fill" style="width:'+(place.entities/cityMax*100)+'%"></div></div><strong>'+place.entities+'</strong></div>';
+  out+='</div></div><p class="muted" style="margin-top:18px">Menu price coverage: '+(d.catalogue_coverage?.price_coverage_percent||0)+'% · Review queue: '+(d.review_pipeline?.needs_review||0)+' awaiting review · Index jobs: '+(d.indexing?.queued||0)+' queued, '+(d.indexing?.failed||0)+' failed.</p>';
+  box.innerHTML=out;
+ }catch(e){box.innerHTML='<div class="empty">Could not load knowledge coverage.</div>'}
+}
+async function searchKnowledge(){
+ const query=document.querySelector("#knowledgeQuery").value.trim(),box=document.querySelector("#knowledgeResults");
+ if(query.length<2){box.innerHTML='<div class="empty">Enter at least two characters.</div>';return}
+ box.innerHTML='<div class="empty">Searching all connected knowledge…</div>';
+ try{
+  const response=await fetch("/api/knowledge/search?q="+encodeURIComponent(query));if(!response.ok)throw Error("Search failed");
+  const payload=await response.json(),results=payload.results||[];
+  let out='<p class="muted">One retrieval pipeline · '+(payload.semantic_available?'semantic + keyword + structured':'keyword + structured fallback')+'</p>';
+  if(!results.length)out+='<div class="empty">No matching knowledge yet. Research and curate more evidence.</div>';
+  for(const item of results){
+   const r=item.record||{},title=r.canonical_name||r.subject||r.name||r.title||"Knowledge record";
+   const summary=r.description||r.content||(r.value?JSON.stringify(r.value):"");
+   out+='<div class="run"><strong>'+escapeHtml(title)+'</strong> <span class="tag">'+escapeHtml(item.kind)+'</span> <span class="muted">'+escapeHtml((item.retrieval_sources||[]).join(" + "))+'</span><p>'+escapeHtml(String(summary).slice(0,520))+'</p>';
+   if(r.source_url)out+='<p><a href="'+escapeHtml(r.source_url)+'" target="_blank" rel="noopener noreferrer">Evidence source ↗</a></p>';
+   if(item.kind==="entity")out+='<p><a href="/api/entities/'+encodeURIComponent(item.id)+'/graph" target="_blank" rel="noopener noreferrer">Open entity graph ↗</a></p>';
+   if(item.kind==="menu_item"&&r.price_minor!==null&&r.price_minor!==undefined)out+='<p>Listed price: '+(r.currency||"GHS")+' '+(r.price_minor/100).toFixed(2)+'</p>';
+   if(item.kind==="event"&&r.starts_at)out+='<p>Starts: '+escapeHtml(r.starts_at)+'</p>';
+   out+='</div>';
+  }
+  box.innerHTML=out;
  }catch(e){box.innerHTML='<div class="empty">Knowledge search failed. Check the API and vector profile.</div>'}
 }
 document.querySelector("#knowledgeSearch").onclick=searchKnowledge;
 document.querySelector("#knowledgeQuery").addEventListener("keydown",event=>{if(event.key==="Enter")searchKnowledge()});
 
 document.querySelector("#refresh").onclick=refresh;
-document.querySelector("#refreshClaims").onclick=refreshClaims;
-render();refresh();refreshClaims();setInterval(()=>{refresh();refreshClaims()},5000);
+document.querySelector("#refreshClaims").onclick=refreshClaims;\ndocument.querySelector("#refreshCoverage").onclick=refreshCoverage;
+render();refresh();refreshClaims();refreshCoverage();setInterval(()=>{refresh();refreshClaims();refreshCoverage()},15000);
 </script></body></html>
