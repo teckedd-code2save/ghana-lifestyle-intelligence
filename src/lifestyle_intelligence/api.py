@@ -326,7 +326,14 @@ def list_entities(
     if entity_type:
         statement = statement.where(KnowledgeEntity.entity_type == entity_type)
     if q and q.strip():
-        statement = statement.where(KnowledgeEntity.normalized_name.ilike(f"%{_normalize_entity_name(q)}%"))
+        normalized = _normalize_entity_name(q)
+        alias_entity_ids = select(EntityAlias.entity_id).where(
+            EntityAlias.normalized_alias.ilike(f"%{normalized}%")
+        )
+        statement = statement.where(or_(
+            KnowledgeEntity.normalized_name.ilike(f"%{normalized}%"),
+            KnowledgeEntity.id.in_(alias_entity_ids),
+        ))
     return list(session.scalars(statement.order_by(KnowledgeEntity.canonical_name).limit(limit).offset(offset)))
 
 
