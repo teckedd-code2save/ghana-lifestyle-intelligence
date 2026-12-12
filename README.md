@@ -55,7 +55,7 @@ The researcher worker consumes the queued index jobs. Available retrieval endpoi
 ## Architecture
 
 See:
-- [System architecture](docs/architecture.md)
+- [System architecture](docs/architecture.md)\n- [Canonical knowledge model](docs/knowledge-model.md)
 - [Agent Researcher](docs/researcher.md)
 - [Deployment and distribution](docs/deployment-and-distribution.md)
 - [Consumer integration contract](docs/consumer-integration.md)
