@@ -35,7 +35,7 @@ from lifestyle_intelligence.schemas import (
     SourceObservationRead,
     EntityCreate, EntityRead, EntityUpdate, RelationshipCreate, RelationshipRead,
     EntityClaimLinkCreate, MenuCreate, MenuItemCreate, ContactPointCreate,
-    BookingCapabilityCreate, EventCreate, MenuItemVariantCreate,
+    BookingCapabilityCreate, EventCreate, MenuItemVariantCreate,\n    MenuUpdate, MenuItemUpdate, MenuItemVariantUpdate, ContactPointUpdate,\n    BookingCapabilityUpdate, EventUpdate,
 )
 
 router = APIRouter(prefix="/api")
@@ -1117,5 +1117,144 @@ def source_freshness(observation_id: str, session: Session = Depends(get_session
         "booking_capabilities": [{"id": item.id, "channel": item.channel,
                                   "status": item.capability_status} for item in bookings],
     }
+
+
+
+
+
+@router.patch("/menus/{menu_id}")
+def update_menu(menu_id: str, payload: MenuUpdate, session: Session = Depends(get_session)):
+    menu = session.get(Menu, menu_id)
+    if menu is None:
+        raise HTTPException(status_code=404, detail="Menu not found")
+    changes = payload.model_dump(exclude_unset=True)
+    _require_observation(session, changes.get("source_observation_id"))
+    if changes.get("valid_from") and changes.get("valid_until") and changes["valid_until"] <= changes["valid_from"]:
+        raise HTTPException(status_code=422, detail="Menu validity end must follow its start")
+    for key, value in changes.items():
+        setattr(menu, key, value)
+    _queue_entity_index(session, menu.entity_id)
+    session.commit()
+    session.refresh(menu)
+    return {"id": menu.id, "entity_id": menu.entity_id, "title": menu.title,
+            "currency": menu.currency, "status": menu.status,
+            "valid_from": menu.valid_from, "valid_until": menu.valid_until}
+
+
+@router.patch("/menu-items/{item_id}")
+def update_menu_item(item_id: str, payload: MenuItemUpdate, session: Session = Depends(get_session)):
+    item = session.get(MenuItem, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Menu item not found")
+    changes = payload.model_dump(exclude_unset=True)
+    _require_observation(session, changes.get("source_observation_id"))
+    menu = session.get(Menu, item.menu_id)
+    for key, value in changes.items():
+        setattr(item, key, value)
+    if menu:
+        _queue_entity_index(session, menu.entity_id)
+    session.commit()
+    session.refresh(item)
+    return {"id": item.id, "menu_id": item.menu_id, "name": item.name,
+            "description": item.description, "category": item.category,
+            "price_minor": item.price_minor, "currency": item.currency,
+            "availability": item.availability, "attributes": item.attributes,
+            "source_observation_id": item.source_observation_id, "observed_at": item.observed_at}
+
+
+@router.patch("/menu-item-variants/{variant_id}")
+def update_menu_item_variant(
+    variant_id: str,
+    payload: MenuItemVariantUpdate,
+    session: Session = Depends(get_session),
+):
+    variant = session.get(MenuItemVariant, variant_id)
+    if variant is None:
+        raise HTTPException(status_code=404, detail="Menu item variant not found")
+    changes = payload.model_dump(exclude_unset=True)
+    _require_observation(session, changes.get("source_observation_id"))
+    item = session.get(MenuItem, variant.menu_item_id)
+    menu = session.get(Menu, item.menu_id) if item else None
+    for key, value in changes.items():
+        setattr(variant, key, value)
+    if menu:
+        _queue_entity_index(session, menu.entity_id)
+    session.commit()
+    session.refresh(variant)
+    return {"id": variant.id, "menu_item_id": variant.menu_item_id, "name": variant.name,
+            "price_minor": variant.price_minor, "currency": variant.currency,
+            "availability": variant.availability, "attributes": variant.attributes,
+            "source_observation_id": variant.source_observation_id, "observed_at": variant.observed_at}
+
+
+@router.patch("/contacts/{contact_id}")
+def update_contact(contact_id: str, payload: ContactPointUpdate, session: Session = Depends(get_session)):
+    contact = session.get(ContactPoint, contact_id)
+    if contact is None:
+        raise HTTPException(status_code=404, detail="Contact point not found")
+    changes = payload.model_dump(exclude_unset=True)
+    _require_observation(session, changes.get("source_observation_id"))
+    for key, value in changes.items():
+        setattr(contact, key, value)
+    _queue_entity_index(session, contact.entity_id)
+    session.commit()
+    session.refresh(contact)
+    return {"id": contact.id, "entity_id": contact.entity_id, "channel": contact.channel,
+            "value": contact.value, "label": contact.label, "is_primary": contact.is_primary,
+            "status": contact.status, "observed_at": contact.observed_at}
+
+
+@router.patch("/booking-capabilities/{capability_id}")
+def update_booking_capability(
+    capability_id: str,
+    payload: BookingCapabilityUpdate,
+    session: Session = Depends(get_session),
+):
+    capability = session.get(BookingCapability, capability_id)
+    if capability is None:
+        raise HTTPException(status_code=404, detail="Booking capability not found")
+    changes = payload.model_dump(exclude_unset=True)
+    _require_observation(session, changes.get("source_observation_id"))
+    if "booking_url" in changes and changes["booking_url"] is not None:
+        changes["booking_url"] = str(changes["booking_url"])
+    for key, value in changes.items():
+        setattr(capability, key, value)
+    _queue_entity_index(session, capability.entity_id)
+    session.commit()
+    session.refresh(capability)
+    return {"id": capability.id, "entity_id": capability.entity_id,
+            "channel": capability.channel, "booking_url": capability.booking_url,
+            "instructions": capability.instructions,
+            "capability_status": capability.capability_status,
+            "observed_at": capability.observed_at}
+
+
+@router.patch("/events/{event_id}")
+def update_event(event_id: str, payload: EventUpdate, session: Session = Depends(get_session)):
+    event = session.get(LifestyleEvent, event_id)
+    if event is None:
+        raise HTTPException(status_code=404, detail="Event not found")
+    changes = payload.model_dump(exclude_unset=True)
+    _require_observation(session, changes.get("source_observation_id"))
+    if changes.get("venue_entity_id"):
+        _require_entity(session, changes["venue_entity_id"])
+    starts_at = changes.get("starts_at", event.starts_at)
+    ends_at = changes.get("ends_at", event.ends_at)
+    if starts_at and ends_at and ends_at <= starts_at:
+        raise HTTPException(status_code=422, detail="Event end must be after event start")
+    old_venue_id = event.venue_entity_id
+    for key, value in changes.items():
+        setattr(event, key, value)
+    _queue_entity_index(session, event.entity_id)
+    if event.venue_entity_id and event.venue_entity_id != event.entity_id:
+        _queue_entity_index(session, event.venue_entity_id)
+    if old_venue_id and old_venue_id != event.venue_entity_id:
+        _queue_entity_index(session, old_venue_id)
+    session.commit()
+    session.refresh(event)
+    return {"id": event.id, "entity_id": event.entity_id, "title": event.title,
+            "venue_entity_id": event.venue_entity_id, "starts_at": event.starts_at,
+            "ends_at": event.ends_at, "price_minor": event.price_minor,
+            "currency": event.currency, "status": event.status}
 
 
