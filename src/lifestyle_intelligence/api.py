@@ -179,7 +179,16 @@ def review_claim(
         if claim.review_status == ReviewStatus.approved
         else KnowledgeIndexOperation.delete
     )
-    session.add(KnowledgeIndexJob(claim_id=claim.id, operation=operation))
+    session.add(KnowledgeIndexJob(claim_id=claim.id, operation=operation, record_type="claim"))
+    linked_entity_ids = session.scalars(
+        select(EntityClaimLink.entity_id).where(EntityClaimLink.claim_id == claim.id)
+    ).all()
+    for entity_id in linked_entity_ids:
+        session.add(KnowledgeIndexJob(
+            claim_id=entity_id,
+            record_type="entity",
+            operation=KnowledgeIndexOperation.upsert,
+        ))
     session.commit()
     session.refresh(claim)
     return _claim_response(claim)
@@ -295,6 +304,10 @@ def create_entity(payload: EntityCreate, session: Session = Depends(get_session)
         raise HTTPException(status_code=409, detail={"message": "Possible duplicate entity", "entity_id": existing.id})
     entity = KnowledgeEntity(**payload.model_dump(), normalized_name=normalized)
     session.add(entity)
+    session.flush()
+    session.add(KnowledgeIndexJob(
+        claim_id=entity.id, record_type="entity", operation=KnowledgeIndexOperation.upsert
+    ))
     session.commit()
     session.refresh(entity)
     return entity
