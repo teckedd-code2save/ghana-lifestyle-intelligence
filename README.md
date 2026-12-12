@@ -26,7 +26,7 @@ docker compose --profile vector up --build -d
 
 - Workspace: http://localhost:8000
 - Research worker: separate `researcher` container processes research and semantic-index jobs
-- Milvus: enabled by the `vector` profile; the first semantic query downloads the configured FastEmbed model if it is not cached
+- Milvus: enabled by the `vector` profile; the first semantic indexing job downloads the configured FastEmbed model if it is not cached
 - API documentation: http://localhost:8000/docs
 - Health: http://localhost:8000/health
 
