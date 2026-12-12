@@ -15,3 +15,6 @@ jobs:
       - run: pytest
       - run: docker compose config -q
       - run: docker build -t ghana-lifestyle-intelligence:test .
+      - name: Validate PostgreSQL and Milvus standalone
+        timeout-minutes: 15
+        run: bash validation/standalone.sh

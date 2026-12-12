@@ -97,6 +97,7 @@ services:
     security_opt: ["seccomp:unconfined"]
     environment:
       ETCD_ENDPOINTS: etcd:2379
+      MINIO_REGION: us-east-1
       MINIO_ADDRESS: minio:9000
       MINIO_ACCESS_KEY_ID: minioadmin
       MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-local-minio-only}
@@ -105,6 +106,12 @@ services:
       - "127.0.0.1:9091:9091"
     volumes:
       - milvus_data:/var/lib/milvus
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9091/healthz"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+      start_period: 30s
     depends_on: [etcd, minio]
     restart: unless-stopped
 
