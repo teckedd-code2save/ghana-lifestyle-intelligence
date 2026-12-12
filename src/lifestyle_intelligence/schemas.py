@@ -196,3 +196,12 @@ class EventCreate(BaseModel):
     currency: str = Field(default="GHS", min_length=3, max_length=3)
     source_observation_id: str | None = None
     status: str = "unverified"
+
+
+
+class EntityUpdate(BaseModel):
+    canonical_name: str | None = Field(default=None, min_length=2, max_length=300)
+    description: str | None = None
+    location: dict[str, Any] | None = None
+    attributes: dict[str, Any] | None = None
+    status: Literal["active", "archived"] | None = None
