@@ -980,8 +980,12 @@ def search_places(
     )
     if q and q.strip():
         term = f"%{_normalize_entity_name(q)}%"
+        alias_ids = select(EntityAlias.entity_id).where(
+            EntityAlias.normalized_alias.ilike(term)
+        )
         statement = statement.where(or_(
             KnowledgeEntity.normalized_name.ilike(term),
+            KnowledgeEntity.id.in_(alias_ids),
             KnowledgeEntity.description.ilike(f"%{q.strip()}%"),
             cast(KnowledgeEntity.attributes, String).ilike(f"%{q.strip()}%"),
         ))
