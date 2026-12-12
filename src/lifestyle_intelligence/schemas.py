@@ -207,3 +207,13 @@ class EntityUpdate(BaseModel):
     location: dict[str, Any] | None = None
     attributes: dict[str, Any] | None = None
     status: Literal["active", "archived"] | None = None
+
+
+
+class MenuItemVariantCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=180)
+    price_minor: int | None = Field(default=None, ge=0)
+    currency: str = Field(default="GHS", min_length=3, max_length=3)
+    availability: str = "unknown"
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    source_observation_id: str | None = None
