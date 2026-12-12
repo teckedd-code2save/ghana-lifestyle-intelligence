@@ -8,7 +8,7 @@ The Agent Researcher is the knowledge producer. Lifestyle Agent and other approv
 
 The consumer-facing discovery interface is deliberately consolidated:
 
-- `GET /api/knowledge/search?q=...`: the single search entry point. It combines keyword retrieval, multilingual semantic retrieval, structured menu-item/event matches, and canonical entity results. Optional `city`, `area`, and `entity_type` filters constrain entity-related results. Each result identifies its record kind and retrieval sources.
+- `GET /api/knowledge/search?q=...`: the single search entry point. It combines keyword retrieval, multilingual semantic retrieval, structured menu-item/event matches, and canonical entity results. Optional `city`, `area`, `entity_type`, `min_price_minor`, `max_price_minor`, `currency`, `starts_after` and `starts_before` filters constrain structured results. Each result identifies its record kind and retrieval sources.
 - `GET /api/knowledge/coverage`: live inventory and coverage metrics, including entity types, location coverage, catalogue/pricing coverage, evidence review state, geography and indexing queue health.
 - `GET /api/entities/{id}/graph`: retrieve one entity with relationships, menus/items/variants, contacts, booking capabilities and events.
 

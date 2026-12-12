@@ -434,7 +434,6 @@ def create_entity(payload: EntityCreate, session: Session = Depends(get_session)
 @router.get("/entities", response_model=list[EntityRead])
 def list_entities(
     entity_type: str | None = None,
-    q: str | None = Query(default=None, max_length=160),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     session: Session = Depends(get_session),
@@ -442,15 +441,6 @@ def list_entities(
     statement = select(KnowledgeEntity).where(KnowledgeEntity.status == "active")
     if entity_type:
         statement = statement.where(KnowledgeEntity.entity_type == entity_type)
-    if q and q.strip():
-        normalized = _normalize_entity_name(q)
-        alias_entity_ids = select(EntityAlias.entity_id).where(
-            EntityAlias.normalized_alias.ilike(f"%{normalized}%")
-        )
-        statement = statement.where(or_(
-            KnowledgeEntity.normalized_name.ilike(f"%{normalized}%"),
-            KnowledgeEntity.id.in_(alias_entity_ids),
-        ))
     return list(session.scalars(statement.order_by(KnowledgeEntity.canonical_name).limit(limit).offset(offset)))
 
 

@@ -229,9 +229,10 @@ def test_entity_merge_reassigns_records_and_preserves_alias():
         assert any(item["relation_type"] == "located_in" and
                    item["source_entity_id"] == canonical["id"] for item in graph["relationships"])
 
-        alias_search = client.get("/api/entities", params={"q": f"Coastal Ktchen {suffix}"})
+        alias_search = client.get("/api/knowledge/search", params={"q": f"Coastal Ktchen {suffix}"})
         assert alias_search.status_code == 200
-        assert any(item["id"] == canonical["id"] for item in alias_search.json())
+        assert any(item["kind"] == "entity" and item["id"] == canonical["id"]
+                   for item in alias_search.json()["results"])
 
 
 
