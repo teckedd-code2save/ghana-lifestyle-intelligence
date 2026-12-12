@@ -35,7 +35,9 @@ from lifestyle_intelligence.schemas import (
     SourceObservationRead,
     EntityCreate, EntityRead, EntityUpdate, RelationshipCreate, RelationshipRead,
     EntityClaimLinkCreate, MenuCreate, MenuItemCreate, ContactPointCreate,
-    BookingCapabilityCreate, EventCreate, MenuItemVariantCreate,\n    MenuUpdate, MenuItemUpdate, MenuItemVariantUpdate, ContactPointUpdate,\n    BookingCapabilityUpdate, EventUpdate,
+    BookingCapabilityCreate, EventCreate, MenuItemVariantCreate,
+    MenuUpdate, MenuItemUpdate, MenuItemVariantUpdate, ContactPointUpdate,
+    BookingCapabilityUpdate, EventUpdate,
 )
 
 router = APIRouter(prefix="/api")
