@@ -14,7 +14,11 @@ The current branch provides the first evidence-to-review-to-consumer flow:
 - `PATCH /api/claims/{id}/review`: approve, reject or return a claim to review.
 - `GET /api/knowledge/claims`: return approved claims for a consuming application.
 - `GET /api/knowledge/search?q=...`: keyword search across approved claim subjects and extracted values.
-- `GET /api/knowledge/semantic-search?q=...`: semantic retrieval over approved claims indexed in Milvus; results are hydrated from PostgreSQL.\n- `GET /api/knowledge/semantic-entities?q=...`: semantic retrieval over active canonical entities.\n- `GET /api/knowledge/hybrid-search?q=...`: keyword and semantic claim retrieval combined with reciprocal-rank fusion.\n- `GET /api/entities/{id}/graph`: retrieve an entity with its relationships, menus/items, contacts, booking capabilities and events.\n- `GET /api/knowledge/index-status`: inspect queued and failed vector-index jobs; retry failed jobs through the index-jobs API.
+- `GET /api/knowledge/semantic-search?q=...`: semantic retrieval over approved claims indexed in Milvus; results are hydrated from PostgreSQL.
+- `GET /api/knowledge/semantic-entities?q=...`: semantic retrieval over active canonical entities.
+- `GET /api/knowledge/hybrid-search?q=...`: keyword and semantic claim retrieval combined with reciprocal-rank fusion.
+- `GET /api/entities/{id}/graph`: retrieve an entity with its relationships, menus/items, contacts, booking capabilities and events.
+- `GET /api/knowledge/index-status`: inspect queued and failed vector-index jobs; retry failed jobs through the index-jobs API.
 - `GET /docs`: interactive OpenAPI contract.
 
 Canonical entities now model venues, branches and other lifestyle records. Claims remain separate source-backed observations and can be linked to entities. Entity merge preserves aliases and reassigns related records; it does not delete the retired identity.
