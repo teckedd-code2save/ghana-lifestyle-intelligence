@@ -227,8 +227,11 @@ def semantic_search_approved_knowledge(
     """Search approved claims by meaning; PostgreSQL supplies the returned records."""
     from lifestyle_intelligence.semantic import build_semantic_service
 
+    normalized_query = q.strip()
+    if len(normalized_query) < 2:
+        raise HTTPException(status_code=422, detail="Query must contain at least 2 non-space characters")
     try:
-        claim_ids = build_semantic_service().search_ids(q, limit)
+        claim_ids = build_semantic_service().search_ids(normalized_query, limit)
     except Exception as exc:
         logger.exception("Semantic knowledge search is unavailable")
         raise HTTPException(
