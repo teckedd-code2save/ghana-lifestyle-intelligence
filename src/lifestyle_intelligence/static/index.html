@@ -98,10 +98,15 @@ async function refreshClaims(){
    if(!response.ok){button.disabled=false;alert("Claim review failed. Refresh and retry.");return}
    await refreshClaims();
   });
-  for(const claim of claims){
+  const matchSets=await Promise.all(claims.slice(0,20).map(async claim=>({
+   claim,
+   matches:await fetch("/api/claims/"+claim.id+"/entity-candidates").then(r=>r.ok?r.json():[])
+  })));
+  for(const result of matchSets){
+   const claim=result.claim;
    const card=box.querySelector('[data-claim-card="'+claim.id+'"]');
    if(!card)continue;
-   const matches=await fetch("/api/claims/"+claim.id+"/entity-candidates").then(r=>r.ok?r.json():[]);
+   const matches=result.matches;
    if(!matches.length)continue;
    const match=matches[0];
    const row=document.createElement("p");
