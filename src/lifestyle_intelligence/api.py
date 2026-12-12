@@ -6,7 +6,7 @@ import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import String, cast, func, or_, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy.orm import Session, joinedload, aliased
 
 from lifestyle_intelligence.db import get_session
 from lifestyle_intelligence.models import (
@@ -969,9 +969,11 @@ def search_events(
     limit: int = Query(default=30, ge=1, le=100),
     session: Session = Depends(get_session),
 ):
+    venue_entity = aliased(KnowledgeEntity)
     statement = (
-        select(LifestyleEvent, KnowledgeEntity)
+        select(LifestyleEvent, KnowledgeEntity, venue_entity)
         .join(KnowledgeEntity, LifestyleEvent.entity_id == KnowledgeEntity.id)
+        .outerjoin(venue_entity, LifestyleEvent.venue_entity_id == venue_entity.id)
         .where(KnowledgeEntity.status == "active")
     )
     if starts_after:
@@ -979,9 +981,9 @@ def search_events(
     if starts_before:
         statement = statement.where(LifestyleEvent.starts_at <= starts_before)
     if city:
-        statement = statement.where(cast(KnowledgeEntity.location, String).ilike(f"%{city}%"))
+        statement = statement.where(func.coalesce(cast(venue_entity.location, String), cast(KnowledgeEntity.location, String)).ilike(f"%{city}%"))
     if area:
-        statement = statement.where(cast(KnowledgeEntity.location, String).ilike(f"%{area}%"))
+        statement = statement.where(func.coalesce(cast(venue_entity.location, String), cast(KnowledgeEntity.location, String)).ilike(f"%{area}%"))
     rows = session.execute(statement.order_by(LifestyleEvent.starts_at).limit(limit)).all()
     return [
         {
@@ -991,6 +993,7 @@ def search_events(
             "starts_at": event.starts_at,
             "ends_at": event.ends_at,
             "entity": EntityRead.model_validate(entity).model_dump(mode="json"),
+            "venue": EntityRead.model_validate(venue).model_dump(mode="json") if venue else None,
             "venue_entity_id": event.venue_entity_id,
             "price_minor": event.price_minor,
             "currency": event.currency,
@@ -998,7 +1001,7 @@ def search_events(
             "observed_at": event.observed_at,
             "source_observation_id": event.source_observation_id,
         }
-        for event, entity in rows
+        for event, entity, venue in rows
     ]
 
 
