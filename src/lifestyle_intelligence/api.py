@@ -1,17 +1,18 @@
 from datetime import datetime, timezone
 import logging
 import re
+from difflib import SequenceMatcher
 import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import String, cast, or_, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from lifestyle_intelligence.db import get_session
 from lifestyle_intelligence.models import (
     ExtractedClaim,
     KnowledgeIndexJob,
-    KnowledgeIndexOperation,
+    KnowledgeIndexOperation, KnowledgeIndexJobStatus,
     GoalStatus,
     ResearchFinding,
     ResearchGoal,
@@ -32,7 +33,7 @@ from lifestyle_intelligence.schemas import (
     RunRead,
     SourceObservationCreate,
     SourceObservationRead,
-    EntityCreate, EntityRead, RelationshipCreate, RelationshipRead,
+    EntityCreate, EntityRead, EntityUpdate, RelationshipCreate, RelationshipRead,
     EntityClaimLinkCreate, MenuCreate, MenuItemCreate, ContactPointCreate,
     BookingCapabilityCreate, EventCreate,
 )
@@ -333,6 +334,80 @@ def list_entities(
 def get_entity(entity_id: str, session: Session = Depends(get_session)):
     return _require_entity(session, entity_id)
 
+@router.patch("/entities/{entity_id}", response_model=EntityRead)
+def update_entity(entity_id: str, payload: EntityUpdate, session: Session = Depends(get_session)):
+    entity = _require_entity(session, entity_id)
+    changes = payload.model_dump(exclude_unset=True)
+    if "canonical_name" in changes and changes["canonical_name"] is not None:
+        normalized = _normalize_entity_name(changes["canonical_name"])
+        duplicate = session.scalar(select(KnowledgeEntity).where(
+            KnowledgeEntity.id != entity_id,
+            KnowledgeEntity.entity_type == entity.entity_type,
+            KnowledgeEntity.normalized_name == normalized,
+            KnowledgeEntity.parent_id == entity.parent_id,
+        ))
+        if duplicate:
+            raise HTTPException(status_code=409, detail={
+                "message": "Possible duplicate entity", "entity_id": duplicate.id
+            })
+        entity.normalized_name = normalized
+    for key, value in changes.items():
+        if key != "canonical_name" and value is not None:
+            setattr(entity, key, value)
+    entity.updated_at = datetime.now(timezone.utc)
+    session.add(KnowledgeIndexJob(
+        claim_id=entity.id,
+        record_type="entity",
+        operation=KnowledgeIndexOperation.upsert,
+    ))
+    session.commit()
+    session.refresh(entity)
+    return entity
+
+
+@router.get("/entities/{entity_id}/duplicate-candidates")
+def entity_duplicate_candidates(
+    entity_id: str,
+    limit: int = Query(default=10, ge=1, le=50),
+    session: Session = Depends(get_session),
+):
+    entity = _require_entity(session, entity_id)
+    candidates = session.scalars(select(KnowledgeEntity).where(
+        KnowledgeEntity.id != entity_id,
+        KnowledgeEntity.entity_type == entity.entity_type,
+        KnowledgeEntity.status == "active",
+    )).all()
+    ranked = []
+    for candidate in candidates:
+        name_score = SequenceMatcher(
+            None, entity.normalized_name, candidate.normalized_name
+        ).ratio()
+        if name_score < 0.55:
+            continue
+        same_area = bool(
+            entity.location.get("area")
+            and entity.location.get("area") == candidate.location.get("area")
+        )
+        same_city = bool(
+            entity.location.get("city")
+            and entity.location.get("city") == candidate.location.get("city")
+        )
+        ranked.append({
+            "entity": EntityRead.model_validate(candidate).model_dump(mode="json"),
+            "name_similarity": round(name_score, 3),
+            "same_area": same_area,
+            "same_city": same_city,
+        })
+    ranked.sort(
+        key=lambda item: (
+            item["same_area"], item["same_city"], item["name_similarity"]
+        ),
+        reverse=True,
+    )
+    return ranked[:limit]
+
+
+
 
 @router.get("/entities/{entity_id}/graph")
 def get_entity_graph(entity_id: str, session: Session = Depends(get_session)):
@@ -615,3 +690,30 @@ def hybrid_knowledge_search(
             for claim_id in ordered
         ],
     }
+
+@router.get("/knowledge/index-status")
+def semantic_index_status(session: Session = Depends(get_session)):
+    counts = session.execute(
+        select(KnowledgeIndexJob.status, func.count(KnowledgeIndexJob.id))
+        .group_by(KnowledgeIndexJob.status)
+    ).all()
+    return {
+        "jobs": {status.value: count for status, count in counts},
+        "queued": sum(count for status, count in counts if status == KnowledgeIndexJobStatus.queued),
+        "failed": sum(count for status, count in counts if status == KnowledgeIndexJobStatus.failed),
+    }
+
+
+@router.post("/knowledge/index-jobs/{job_id}/retry")
+def retry_semantic_index_job(job_id: str, session: Session = Depends(get_session)):
+    job = session.get(KnowledgeIndexJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Index job not found")
+    if job.status != KnowledgeIndexJobStatus.failed:
+        raise HTTPException(status_code=409, detail="Only failed index jobs can be retried")
+    job.status = KnowledgeIndexJobStatus.queued
+    job.attempts = 0
+    job.error = None
+    job.finished_at = None
+    session.commit()
+    return {"id": job.id, "status": job.status.value}
