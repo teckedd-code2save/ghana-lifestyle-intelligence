@@ -19,6 +19,9 @@ The current branch provides the first evidence-to-review-to-consumer flow:
 - `GET /api/knowledge/hybrid-search?q=...`: keyword and semantic claim retrieval combined with reciprocal-rank fusion.
 - `GET /api/entities/{id}/graph`: retrieve an entity with its relationships, menus/items, contacts, booking capabilities and events.
 - `GET /api/knowledge/index-status`: inspect queued and failed vector-index jobs; retry failed jobs through the index-jobs API.
+- `GET /api/knowledge/places`: structured place search with location and listed-price filters.
+- `GET /api/knowledge/events`: event search with date and location filters.
+- `GET /api/sources/{id}/freshness`: inspect the observations and structured facts associated with one source.
 - `GET /docs`: interactive OpenAPI contract.
 
 Canonical entities now model venues, branches and other lifestyle records. Claims remain separate source-backed observations and can be linked to entities. Entity merge preserves aliases and reassigns related records; it does not delete the retired identity.
