@@ -57,8 +57,6 @@ def process_one_index_job(service=None) -> bool:
             return False
         job.status = KnowledgeIndexJobStatus.running
         job.attempts += 1
-        session.commit()
-        session.refresh(job)
         try:
             if service is None:
                 from lifestyle_intelligence.semantic import build_semantic_service
@@ -77,12 +75,22 @@ def process_one_index_job(service=None) -> bool:
             job.status = KnowledgeIndexJobStatus.completed
             job.error = None
         except Exception as exc:
-            job.status = KnowledgeIndexJobStatus.failed
             job.error = f"{type(exc).__name__}: {exc}"[:2000]
-            logger.exception("Semantic index job %s failed", job.id)
+            job.status = (
+                KnowledgeIndexJobStatus.queued
+                if job.attempts < 5
+                else KnowledgeIndexJobStatus.failed
+            )
+            logger.exception("Semantic index job %s failed (attempt %s)", job.id, job.attempts)
         finally:
-            job.finished_at = datetime.now(timezone.utc)
+            job.finished_at = (
+                datetime.now(timezone.utc)
+                if job.status != KnowledgeIndexJobStatus.queued
+                else None
+            )
             session.commit()
+        if job.status == KnowledgeIndexJobStatus.queued:
+            time.sleep(min(2 ** job.attempts, 30))
         return True
 
 
