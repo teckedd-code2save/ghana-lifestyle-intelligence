@@ -55,3 +55,28 @@ def test_legacy_split_search_routes_are_removed():
         for path in ("/api/knowledge/hybrid-search?q=seafood", "/api/knowledge/semantic-search?q=seafood",
                      "/api/knowledge/semantic-entities?q=seafood", "/api/knowledge/places", "/api/knowledge/events"):
             assert client.get(path).status_code == 404
+
+
+def test_unified_search_finds_priced_menu_variants():
+    suffix = uuid4().hex[:8]
+    with TestClient(app) as client:
+        entity = client.post("/api/entities", json={
+            "entity_type": "venue", "canonical_name": f"Variant Kitchen {suffix}",
+            "location": {"city": "Accra", "area": "Osu"},
+        }).json()
+        menu = client.post(f"/api/entities/{entity['id']}/menus", json={
+            "entity_id": entity["id"], "title": "Dinner menu",
+        }).json()
+        item = client.post(f"/api/menus/{menu['id']}/items", json={
+            "name": "Jollof platter", "price_minor": 9000, "currency": "GHS",
+        }).json()
+        variant = client.post(f"/api/menu-items/{item['id']}/variants", json={
+            "name": "Family size", "price_minor": 15000, "currency": "GHS",
+        }).json()
+        response = client.get("/api/knowledge/search", params={
+            "q": "Family size", "city": "Accra", "min_price_minor": 14000,
+            "max_price_minor": 16000, "currency": "GHS",
+        })
+        assert response.status_code == 200, response.text
+        assert any(x["kind"] == "menu_variant" and x["id"] == variant["id"]
+                   for x in response.json()["results"])
