@@ -6,16 +6,14 @@ search hit is hydrated from PostgreSQL and filtered against current review statu
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable, Sequence
+from functools import lru_cache
+from collections.abc import Sequence
 from typing import Protocol
 
 from pymilvus import MilvusClient
 
 from lifestyle_intelligence.config import settings
 from lifestyle_intelligence.models import ExtractedClaim
-
-logger = logging.getLogger(__name__)
-
 
 class EmbeddingProvider(Protocol):
     def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
@@ -126,5 +124,6 @@ class SemanticKnowledgeService:
         return self.index.search(vector, limit)
 
 
+@lru_cache(maxsize=1)
 def build_semantic_service() -> SemanticKnowledgeService:
     return SemanticKnowledgeService(FastEmbedProvider(), MilvusVectorIndex())
