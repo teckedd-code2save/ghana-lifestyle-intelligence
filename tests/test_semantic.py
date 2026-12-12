@@ -111,3 +111,26 @@ def test_semantic_search_hydrates_only_currently_approved_claims(monkeypatch):
         )
         assert response.status_code == 200
         assert [item["id"] for item in response.json()] == [created_ids[0]]
+
+
+
+def test_entity_embedding_includes_canonical_fields_and_approved_linked_claims():
+    embeddings = FakeEmbeddings()
+    index = FakeVectorIndex()
+    service = SemanticKnowledgeService(embeddings, index)
+
+    class Entity:
+        id = "entity-456"
+        entity_type = "venue"
+        canonical_name = "Coastal Kitchen"
+        description = "Seafood restaurant"
+        location = {"city": "Accra", "area": "Labadi"}
+        attributes = {"cuisine": "Ghanaian"}
+        status = "active"
+
+    service.index_entity(Entity(), [FakeClaim()])
+    assert "entity:entity-456" in index.vectors
+    document = embeddings.seen[0]
+    assert "Coastal Kitchen" in document
+    assert "Labadi" in document
+    assert "Ghanaian seafood" in document
