@@ -160,3 +160,47 @@ def test_semantic_entity_search_and_hybrid_claim_search(monkeypatch):
         assert hybrid.status_code == 200
         assert hybrid.json()["semantic_available"] is True
         assert any(item["id"] == claim["id"] for item in hybrid.json()["results"])
+
+
+
+def test_entity_merge_reassigns_records_and_preserves_alias():
+    suffix = uuid4().hex[:8]
+    with TestClient(app) as client:
+        canonical = client.post("/api/entities", json={
+            "entity_type": "venue",
+            "canonical_name": f"Coastal Kitchen {suffix}",
+            "description": "Canonical venue",
+        }).json()
+        duplicate = client.post("/api/entities", json={
+            "entity_type": "venue",
+            "canonical_name": f"Coastal Ktchen {suffix}",
+            "description": "Duplicate listing",
+        }).json()
+
+        menu = client.post(f"/api/entities/{duplicate['id']}/menus", json={
+            "entity_id": duplicate["id"], "title": "Dinner menu"
+        })
+        assert menu.status_code == 201
+        contact = client.post(f"/api/entities/{duplicate['id']}/contacts", json={
+            "channel": "phone", "value": "+233200000001"
+        })
+        assert contact.status_code == 201
+
+        merged = client.post(
+            f"/api/entities/{duplicate['id']}/merge-into/{canonical['id']}"
+        )
+        assert merged.status_code == 200, merged.text
+        assert merged.json()["canonical_entity_id"] == canonical["id"]
+
+        old_record = client.get(f"/api/entities/{duplicate['id']}")
+        assert old_record.status_code == 200
+        assert old_record.json()["status"] == "merged"
+        assert old_record.json()["merged_into_id"] == canonical["id"]
+
+        graph = client.get(f"/api/entities/{canonical['id']}/graph").json()
+        assert any(item["title"] == "Dinner menu" for item in graph["menus"])
+        assert any(item["value"] == "+233200000001" for item in graph["contacts"])
+
+        alias_search = client.get("/api/entities", params={"q": f"Coastal Ktchen {suffix}"})
+        assert alias_search.status_code == 200
+        assert any(item["id"] == canonical["id"] for item in alias_search.json())
