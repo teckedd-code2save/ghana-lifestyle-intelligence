@@ -9,7 +9,12 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from lifestyle_intelligence.db import SessionLocal, init_db
-from lifestyle_intelligence.models import ResearchRun, RunStatus
+from datetime import datetime, timezone
+
+from lifestyle_intelligence.models import (
+    ExtractedClaim, KnowledgeIndexJob, KnowledgeIndexJobStatus,
+    KnowledgeIndexOperation, ResearchRun, RunStatus, ReviewStatus,
+)
 from lifestyle_intelligence.researcher.coordinator import ResearchCoordinator
 from lifestyle_intelligence.researcher.live_web import LiveWebResearchTool
 
@@ -35,6 +40,51 @@ def claim_next_run(session: Session) -> ResearchRun | None:
     return run
 
 
+
+def process_one_index_job(service=None) -> bool:
+    """Process one durable vector-index job without making Milvus a startup dependency."""
+    with SessionLocal() as session:
+        statement = (
+            select(KnowledgeIndexJob)
+            .where(KnowledgeIndexJob.status == KnowledgeIndexJobStatus.queued)
+            .order_by(KnowledgeIndexJob.created_at)
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        job = session.scalar(statement)
+        if job is None:
+            return False
+        job.status = KnowledgeIndexJobStatus.running
+        job.attempts += 1
+        session.commit()
+        session.refresh(job)
+        try:
+            if service is None:
+                from lifestyle_intelligence.semantic import build_semantic_service
+                active_service = build_semantic_service()
+            else:
+                active_service = service
+            claim = session.get(ExtractedClaim, job.claim_id)
+            if (
+                job.operation == KnowledgeIndexOperation.upsert
+                and claim is not None
+                and claim.review_status == ReviewStatus.approved
+            ):
+                active_service.index_claim(claim)
+            else:
+                active_service.remove_claim(job.claim_id)
+            job.status = KnowledgeIndexJobStatus.completed
+            job.error = None
+        except Exception as exc:
+            job.status = KnowledgeIndexJobStatus.failed
+            job.error = f"{type(exc).__name__}: {exc}"[:2000]
+            logger.exception("Semantic index job %s failed", job.id)
+        finally:
+            job.finished_at = datetime.now(timezone.utc)
+            session.commit()
+        return True
+
+
 def process_one(coordinator: ResearchCoordinator | None = None) -> bool:
     coordinator = coordinator or ResearchCoordinator(tool=LiveWebResearchTool())
     with SessionLocal() as session:
@@ -52,7 +102,7 @@ def main() -> None:
     poll_seconds = max(1, int(os.getenv("RESEARCH_POLL_SECONDS", "3")))
     while True:
         try:
-            if not process_one():
+            if not process_one_index_job() and not process_one():
                 time.sleep(poll_seconds)
         except Exception:
             logger.exception("Research worker iteration failed")
