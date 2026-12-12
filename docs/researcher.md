@@ -35,12 +35,12 @@ The live-research branch uses a separate worker process and a PostgreSQL-backed 
 
 Each inspected result is persisted as a research finding, source observation and extracted claim. Claims enter `needs_review`; only approved claims are returned by the approved knowledge feed. Search snippets are lower-confidence evidence than successfully inspected pages. A failed or blocked page is not silently represented as inspected.
 
-Run the research-only stack with `docker compose up --build -d`. To enable semantic indexing and retrieval, start the vector profile with `docker compose --profile vector up --build -d`. The API and researcher worker use `MILVUS_URI=http://milvus:19530` inside Compose. FastEmbed downloads `BAAI/bge-small-en-v1.5` on first indexing and generates 384-dimensional CPU embeddings.
+Run the research-only stack with `docker compose up --build -d`. To enable semantic indexing and retrieval, start the vector profile with `docker compose --profile vector up --build -d`. The API and researcher worker use `MILVUS_URI=http://milvus:19530` inside Compose. FastEmbed downloads `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` on first indexing and generates 384-dimensional CPU embeddings.
 
 ## Semantic knowledge indexing and retrieval
 
 - PostgreSQL remains authoritative. Milvus stores vectors for approved claims and active canonical entities. Claim results are reloaded from PostgreSQL and filtered to currently approved claims; entity results are reloaded and filtered to active entities.
-- The first embedding implementation uses FastEmbed with `BAAI/bge-small-en-v1.5` on CPU. It has no paid API dependency; the model must be downloaded and cached on first use.
+- The first embedding implementation uses FastEmbed with `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` on CPU. It has no paid API dependency; the model must be downloaded and cached on first use.
 - Approving a claim creates a durable PostgreSQL index job. Rejecting a claim or returning it to review creates a removal job. The researcher worker processes these jobs independently from research runs.
 - `GET /api/knowledge/semantic-search?q=...` returns approved source-backed claims. `GET /api/knowledge/semantic-entities?q=...` returns canonical entities. `GET /api/knowledge/hybrid-search?q=...` combines keyword and semantic claim rankings with reciprocal-rank fusion and falls back to keyword results if Milvus is unavailable.
 - The Milvus collection uses a 384-dimensional cosine vector. Changing the embedding model or dimension requires a new collection/reindex plan; do not mix vectors from different models in one collection.
