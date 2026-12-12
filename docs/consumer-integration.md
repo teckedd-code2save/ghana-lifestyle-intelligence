@@ -14,10 +14,10 @@ The current branch provides the first evidence-to-review-to-consumer flow:
 - `PATCH /api/claims/{id}/review`: approve, reject or return a claim to review.
 - `GET /api/knowledge/claims`: return approved claims for a consuming application.
 - `GET /api/knowledge/search?q=...`: keyword search across approved claim subjects and extracted values.
-- `GET /api/knowledge/semantic-search?q=...`: semantic retrieval over approved claims indexed in Milvus; results are hydrated from PostgreSQL.
+- `GET /api/knowledge/semantic-search?q=...`: semantic retrieval over approved claims indexed in Milvus; results are hydrated from PostgreSQL.\n- `GET /api/knowledge/semantic-entities?q=...`: semantic retrieval over active canonical entities.\n- `GET /api/knowledge/hybrid-search?q=...`: keyword and semantic claim retrieval combined with reciprocal-rank fusion.\n- `GET /api/entities/{id}/graph`: retrieve an entity with its relationships, menus/items, contacts, booking capabilities and events.\n- `GET /api/knowledge/index-status`: inspect queued and failed vector-index jobs; retry failed jobs through the index-jobs API.
 - `GET /docs`: interactive OpenAPI contract.
 
-Claims are not canonical entities yet. This first consumer feed intentionally exposes approved claims with their source URL and observation timestamp. It does not claim to be the final Lifestyle Agent search API.
+Canonical entities now model venues, branches and other lifestyle records. Claims remain separate source-backed observations and can be linked to entities. Entity merge preserves aliases and reassigns related records; it does not delete the retired identity.
 
 Research-goal endpoints support creating goals, enqueueing runs, inspecting run state and viewing findings. A separate worker performs live public-web discovery and page inspection. Findings are persisted as source observations and reviewable claims. The workspace provides basic approve/reject controls.
 
@@ -62,6 +62,6 @@ Do not collapse listed price into current price, discovered URL into working boo
 
 - Version REST and MCP contracts before external production distribution.
 - Keep stable canonical IDs across revisions and merges.
-- Treat vector search as an implementation detail. Semantic search is currently backed by FastEmbed plus optional Milvus; consumers receive approved PostgreSQL claim records and source evidence, never raw Milvus IDs.
+- Treat vector search as an implementation detail. Semantic search is backed by FastEmbed plus optional Milvus; consumers receive approved PostgreSQL claim records and active canonical entities, never raw Milvus IDs.
 - Return explicit unknown or stale states rather than guessing.
 - Document pagination, filtering, rate limits, errors and deprecation before external distribution.
