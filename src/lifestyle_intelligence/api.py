@@ -349,6 +349,14 @@ def _require_observation(session: Session, observation_id: str | None) -> None:
         raise HTTPException(status_code=404, detail="Source observation not found")
 
 
+def _queue_entity_index(session: Session, entity_id: str) -> None:
+    session.add(KnowledgeIndexJob(
+        claim_id=entity_id,
+        record_type="entity",
+        operation=KnowledgeIndexOperation.upsert,
+    ))
+
+
 @router.post("/entities", response_model=EntityRead, status_code=201)
 def create_entity(payload: EntityCreate, session: Session = Depends(get_session)):
     if payload.parent_id:
@@ -368,9 +376,7 @@ def create_entity(payload: EntityCreate, session: Session = Depends(get_session)
     entity = KnowledgeEntity(**payload.model_dump(), normalized_name=normalized)
     session.add(entity)
     session.flush()
-    session.add(KnowledgeIndexJob(
-        claim_id=entity.id, record_type="entity", operation=KnowledgeIndexOperation.upsert
-    ))
+    _queue_entity_index(session, entity.id)
     session.commit()
     session.refresh(entity)
     return entity
@@ -426,11 +432,7 @@ def update_entity(entity_id: str, payload: EntityUpdate, session: Session = Depe
         if key != "canonical_name" and value is not None:
             setattr(entity, key, value)
     entity.updated_at = datetime.now(timezone.utc)
-    session.add(KnowledgeIndexJob(
-        claim_id=entity.id,
-        record_type="entity",
-        operation=KnowledgeIndexOperation.upsert,
-    ))
+    _queue_entity_index(session, entity.id)
     session.commit()
     session.refresh(entity)
     return entity
@@ -547,6 +549,8 @@ def create_relationship(payload: RelationshipCreate, session: Session = Depends(
     _require_observation(session, payload.source_observation_id)
     relation = KnowledgeRelationship(**payload.model_dump())
     session.add(relation)
+    _queue_entity_index(session, payload.source_entity_id)
+    _queue_entity_index(session, payload.target_entity_id)
     try:
         session.commit()
     except Exception:
@@ -573,9 +577,7 @@ def link_claim_to_entity(entity_id: str, payload: EntityClaimLinkCreate, session
         raise HTTPException(status_code=404, detail="Claim not found")
     link = EntityClaimLink(entity_id=entity_id, claim_id=payload.claim_id)
     session.add(link)
-    session.add(KnowledgeIndexJob(
-        claim_id=entity_id, record_type="entity", operation=KnowledgeIndexOperation.upsert
-    ))
+    _queue_entity_index(session, entity_id)
     try:
         session.commit()
     except Exception:
@@ -598,6 +600,7 @@ def create_menu(entity_id: str, payload: MenuCreate, session: Session = Depends(
     _require_observation(session, payload.source_observation_id)
     menu = Menu(**payload.model_dump())
     session.add(menu)
+    _queue_entity_index(session, entity_id)
     session.commit()
     session.refresh(menu)
     return {"id": menu.id, "entity_id": menu.entity_id, "title": menu.title, "currency": menu.currency,
@@ -612,6 +615,7 @@ def create_menu_item(menu_id: str, payload: MenuItemCreate, session: Session = D
     _require_observation(session, payload.source_observation_id)
     item = MenuItem(menu_id=menu_id, **payload.model_dump())
     session.add(item)
+    _queue_entity_index(session, menu.entity_id)
     session.commit()
     session.refresh(item)
     return {"id": item.id, "menu_id": item.menu_id, "name": item.name, "description": item.description,
@@ -631,8 +635,11 @@ def create_menu_item_variant(
     if item is None:
         raise HTTPException(status_code=404, detail="Menu item not found")
     _require_observation(session, payload.source_observation_id)
+    menu = session.get(Menu, item.menu_id)
     variant = MenuItemVariant(menu_item_id=item_id, **payload.model_dump())
     session.add(variant)
+    if menu is not None:
+        _queue_entity_index(session, menu.entity_id)
     session.commit()
     session.refresh(variant)
     return {
@@ -654,6 +661,7 @@ def create_contact(entity_id: str, payload: ContactPointCreate, session: Session
     _require_observation(session, payload.source_observation_id)
     contact = ContactPoint(entity_id=entity_id, **payload.model_dump())
     session.add(contact)
+    _queue_entity_index(session, entity_id)
     session.commit()
     session.refresh(contact)
     return {"id": contact.id, "entity_id": contact.entity_id, "channel": contact.channel,
@@ -670,6 +678,7 @@ def create_booking_capability(entity_id: str, payload: BookingCapabilityCreate, 
         data["booking_url"] = str(data["booking_url"])
     capability = BookingCapability(entity_id=entity_id, **data)
     session.add(capability)
+    _queue_entity_index(session, entity_id)
     session.commit()
     session.refresh(capability)
     return {"id": capability.id, "entity_id": capability.entity_id, "channel": capability.channel,
@@ -687,6 +696,9 @@ def create_event(entity_id: str, payload: EventCreate, session: Session = Depend
     _require_observation(session, payload.source_observation_id)
     event = LifestyleEvent(entity_id=entity_id, **payload.model_dump())
     session.add(event)
+    _queue_entity_index(session, entity_id)
+    if payload.venue_entity_id and payload.venue_entity_id != entity_id:
+        _queue_entity_index(session, payload.venue_entity_id)
     session.commit()
     session.refresh(event)
     return {"id": event.id, "entity_id": event.entity_id, "title": event.title,
@@ -933,9 +945,7 @@ def merge_entities(source_id: str, target_id: str, session: Session = Depends(ge
     session.add(KnowledgeIndexJob(
         claim_id=source.id, record_type="entity", operation=KnowledgeIndexOperation.delete
     ))
-    session.add(KnowledgeIndexJob(
-        claim_id=target.id, record_type="entity", operation=KnowledgeIndexOperation.upsert
-    ))
+    _queue_entity_index(session, target.id)
     session.commit()
     return {
         "merged_entity_id": source.id,
