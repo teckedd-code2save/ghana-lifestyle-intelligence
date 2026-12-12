@@ -44,7 +44,8 @@ Run the research-only stack with `docker compose up --build -d`. To enable seman
 - Approving a claim creates a durable PostgreSQL index job. Rejecting a claim or returning it to review creates a removal job. The researcher worker processes these jobs independently from research runs.
 - `GET /api/knowledge/semantic-search?q=...` embeds the query, searches Milvus and returns approved claim records with their source URLs and observed timestamps.
 - The Milvus collection uses a 384-dimensional cosine vector. Changing the embedding model or dimension requires a new collection/reindex plan; do not mix vectors from different models in one collection.
-- The first version records failed index jobs after bounded retries. Automated lease recovery, dead-letter operations, bulk backfill/reindex commands, index-health reporting and relevance evaluation remain to be built.
+- The first version records failed index jobs after bounded retries. Index jobs are claimed under a database row lock so a worker crash rolls the claim back to queued. Automated lease recovery and dead-letter operations remain to be built.
+- Backfill already-approved records with `python -m lifestyle_intelligence.semantic_reindex` inside the API or researcher container. The command queues idempotent upserts; the researcher worker performs the actual embedding and Milvus writes.
 
 ## Known limitations
 
@@ -61,5 +62,5 @@ Run the research-only stack with `docker compose up --build -d`. To enable seman
 3. Add worker leases, retries, run cancellation and scheduler refresh.
 4. Add canonical entity/branch identity and normalized menu catalogues.
 5. Add robust booking capability inspection and form-field extraction.
-6. Add bulk semantic backfill/reindex, index-health reporting and relevance evaluation against a Ghana-focused query set.
+6. Add index-health reporting and relevance evaluation against a Ghana-focused query set.
 7. Add MCP adapters over the approved knowledge service.
