@@ -259,3 +259,17 @@ class EntityAlias(Base):
     normalized_alias: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
     source_entity_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+
+class MenuItemVariant(Base):
+    __tablename__ = "menu_item_variants"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    menu_item_id: Mapped[str] = mapped_column(ForeignKey("menu_items.id"), nullable=False, index=True)
+    name: Mapped[str] = mapped_column(String(180), nullable=False)
+    price_minor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), default="GHS")
+    availability: Mapped[str] = mapped_column(String(24), default="unknown")
+    attributes: Mapped[dict] = mapped_column(JSON, default=dict)
+    source_observation_id: Mapped[str | None] = mapped_column(ForeignKey("source_observations.id"), nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
