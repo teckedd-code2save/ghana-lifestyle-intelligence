@@ -320,18 +320,26 @@ def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
             "category":item.category,"price_minor":item.price_minor,"currency":item.currency,
             "availability":item.availability,"menu":{"id":menu.id,"title":menu.title,"status":menu.status},
             "entity":EntityRead.model_validate(entity).model_dump(mode="json"),"observed_at":item.observed_at.isoformat()})
-    event_stmt=select(LifestyleEvent,KnowledgeEntity).join(KnowledgeEntity,LifestyleEvent.entity_id==KnowledgeEntity.id).where(
+    venue_alias=aliased(KnowledgeEntity)
+    event_stmt=select(LifestyleEvent,KnowledgeEntity,venue_alias).join(
+        KnowledgeEntity,LifestyleEvent.entity_id==KnowledgeEntity.id
+    ).outerjoin(venue_alias,LifestyleEvent.venue_entity_id==venue_alias.id).where(
         KnowledgeEntity.status=="active",or_(LifestyleEvent.title.ilike(term),LifestyleEvent.description.ilike(term)))
-    if city: event_stmt=event_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{city}%"))
-    if area: event_stmt=event_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{area}%"))
+    event_location=func.coalesce(cast(venue_alias.location,String),cast(KnowledgeEntity.location,String))
+    if city: event_stmt=event_stmt.where(event_location.ilike(f"%{city}%"))
+    if area: event_stmt=event_stmt.where(event_location.ilike(f"%{area}%"))
     if starts_after: event_stmt=event_stmt.where(LifestyleEvent.starts_at >= starts_after)
     if starts_before: event_stmt=event_stmt.where(LifestyleEvent.starts_at <= starts_before)
+    if min_price_minor is not None: event_stmt=event_stmt.where(LifestyleEvent.price_minor >= min_price_minor)
+    if max_price_minor is not None: event_stmt=event_stmt.where(LifestyleEvent.price_minor <= max_price_minor)
+    if currency: event_stmt=event_stmt.where(LifestyleEvent.currency==currency)
     if entity_type: event_stmt=event_stmt.where(KnowledgeEntity.entity_type==entity_type)
-    for rank,(event,entity) in enumerate(session.execute(event_stmt.limit(limit*2)).all(),1):
+    for rank,(event,entity,venue) in enumerate(session.execute(event_stmt.limit(limit*2)).all(),1):
         add("event",event.id,"structured",rank,{"id":event.id,"title":event.title,"description":event.description,
             "starts_at":event.starts_at.isoformat() if event.starts_at else None,
             "ends_at":event.ends_at.isoformat() if event.ends_at else None,"price_minor":event.price_minor,
             "currency":event.currency,"status":event.status,"entity":EntityRead.model_validate(entity).model_dump(mode="json"),
+            "venue":EntityRead.model_validate(venue).model_dump(mode="json") if venue else None,
             "venue_entity_id":event.venue_entity_id,"source_observation_id":event.source_observation_id})
     semantic_available=True
     try:
@@ -354,6 +362,18 @@ def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
                 loc=str(entity.location or {}).casefold()
                 if city and city.casefold() not in loc: continue
                 if area and area.casefold() not in loc: continue
+                if min_price_minor is not None or max_price_minor is not None:
+                    price_check=select(MenuItem.id).join(Menu,MenuItem.menu_id==Menu.id).where(
+                        Menu.entity_id==entity.id,MenuItem.price_minor.is_not(None),
+                        MenuItem.price_minor >= (min_price_minor if min_price_minor is not None else 0),
+                        MenuItem.price_minor <= (max_price_minor if max_price_minor is not None else 2_147_483_647))
+                    if currency: price_check=price_check.where(MenuItem.currency==currency)
+                    if session.scalar(price_check.limit(1)) is None: continue
+                if starts_after is not None or starts_before is not None:
+                    event_check=select(LifestyleEvent.id).where(LifestyleEvent.entity_id==entity.id)
+                    if starts_after: event_check=event_check.where(LifestyleEvent.starts_at>=starts_after)
+                    if starts_before: event_check=event_check.where(LifestyleEvent.starts_at<=starts_before)
+                    if session.scalar(event_check.limit(1)) is None: continue
                 add("entity",rid,"semantic",rank,EntityRead.model_validate(entity).model_dump(mode="json"))
     except Exception:
         semantic_available=False
