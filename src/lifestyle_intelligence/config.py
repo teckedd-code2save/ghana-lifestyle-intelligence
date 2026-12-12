@@ -7,8 +7,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./lifestyle.db"
     milvus_uri: str = "http://localhost:19530"
     milvus_token: str | None = None
-    milvus_collection: str = "lifestyle_knowledge"
-    embedding_model: str = "BAAI/bge-small-en-v1.5"
+    milvus_collection: str = "lifestyle_knowledge_multi_minilm_l12_v2"
+    embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     embedding_dimension: int = 384
 
 settings = Settings()
