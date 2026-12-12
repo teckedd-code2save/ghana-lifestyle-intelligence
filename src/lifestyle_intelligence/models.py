@@ -104,3 +104,30 @@ class ExtractedClaim(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     observation: Mapped[SourceObservation] = relationship(back_populates="claims")
+
+
+
+class KnowledgeIndexOperation(str, enum.Enum):
+    upsert = "upsert"
+    delete = "delete"
+
+
+class KnowledgeIndexJobStatus(str, enum.Enum):
+    queued = "queued"
+    running = "running"
+    completed = "completed"
+    failed = "failed"
+
+
+class KnowledgeIndexJob(Base):
+    __tablename__ = "knowledge_index_jobs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    claim_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    operation: Mapped[KnowledgeIndexOperation] = mapped_column(Enum(KnowledgeIndexOperation), nullable=False)
+    status: Mapped[KnowledgeIndexJobStatus] = mapped_column(
+        Enum(KnowledgeIndexJobStatus), default=KnowledgeIndexJobStatus.queued, index=True
+    )
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
