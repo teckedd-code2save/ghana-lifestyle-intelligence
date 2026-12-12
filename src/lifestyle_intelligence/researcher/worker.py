@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from lifestyle_intelligence.db import SessionLocal, init_db
 
 from lifestyle_intelligence.models import (
-    ExtractedClaim, EntityAlias, EntityClaimLink, KnowledgeEntity, KnowledgeIndexJob, KnowledgeIndexJobStatus,
+    ExtractedClaim, EntityAlias, EntityClaimLink, KnowledgeEntity, KnowledgeIndexJob, KnowledgeIndexJobStatus,\n    Menu, MenuItem, MenuItemVariant, ContactPoint, BookingCapability, LifestyleEvent, KnowledgeRelationship,
     KnowledgeIndexOperation, ResearchRun, RunStatus, ReviewStatus,
 )
 from lifestyle_intelligence.researcher.coordinator import ResearchCoordinator
@@ -78,7 +78,62 @@ def process_one_index_job(service=None) -> bool:
                     aliases = session.scalars(
                         select(EntityAlias.alias).where(EntityAlias.entity_id == entity.id)
                     ).all()
-                    active_service.index_entity(entity, linked_claims, aliases)
+                    menus = session.scalars(select(Menu).where(Menu.entity_id == entity.id)).all()
+                    menu_ids = [menu.id for menu in menus]
+                    menu_items = session.scalars(
+                        select(MenuItem).where(MenuItem.menu_id.in_(menu_ids))
+                    ).all() if menu_ids else []
+                    menu_item_ids = [item.id for item in menu_items]
+                    variants = session.scalars(
+                        select(MenuItemVariant).where(MenuItemVariant.menu_item_id.in_(menu_item_ids))
+                    ).all() if menu_item_ids else []
+                    contacts = session.scalars(
+                        select(ContactPoint).where(ContactPoint.entity_id == entity.id)
+                    ).all()
+                    bookings = session.scalars(
+                        select(BookingCapability).where(BookingCapability.entity_id == entity.id)
+                    ).all()
+                    events = session.scalars(
+                        select(LifestyleEvent).where(
+                            (LifestyleEvent.entity_id == entity.id)
+                            | (LifestyleEvent.venue_entity_id == entity.id)
+                        )
+                    ).all()
+                    relationships = session.scalars(
+                        select(KnowledgeRelationship).where(
+                            (KnowledgeRelationship.source_entity_id == entity.id)
+                            | (KnowledgeRelationship.target_entity_id == entity.id)
+                        )
+                    ).all()
+                    related_texts = [
+                        f"menu {menu.title}" for menu in menus
+                    ] + [
+                        " ".join(part for part in (
+                            item.name, item.description, item.category or "",
+                            f"{item.price_minor} {item.currency}" if item.price_minor is not None else "",
+                        ) if part)
+                        for item in menu_items
+                    ] + [
+                        " ".join(part for part in (
+                            variant.name,
+                            f"{variant.price_minor} {variant.currency}" if variant.price_minor is not None else "",
+                            str(variant.attributes),
+                        ) if part)
+                        for variant in variants
+                    ] + [
+                        f"contact {contact.channel} {contact.value} {contact.label}"
+                        for contact in contacts
+                    ] + [
+                        f"booking {booking.channel} {booking.instructions}"
+                        for booking in bookings
+                    ] + [
+                        f"event {event.title} {event.description}"
+                        for event in events
+                    ] + [
+                        f"relationship {relation.relation_type} {relation.attributes}"
+                        for relation in relationships
+                    ]
+                    active_service.index_entity(entity, linked_claims, aliases, related_texts)
                 else:
                     active_service.remove_entity(job.claim_id)
             else:
