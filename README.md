@@ -14,7 +14,7 @@ The Lifestyle Agent consumes supported interfaces. It does not couple directly t
 
 The live-research branch contains the goal workspace, FastAPI service, PostgreSQL persistence, a separate PostgreSQL-backed worker, a free DuckDuckGo HTML discovery adapter, public-page inspection, source observations and reviewable claims. Search results are candidate evidence, not verified facts. Websites may block automated access, and every claim remains subject to human review.
 
-The current vertical slice performs live public-web discovery, persists source-backed claims, and supports human review. Approved claims are queued for local CPU embedding and Milvus indexing; semantic search retrieves vector matches and hydrates the authoritative approved records from PostgreSQL. This is a first semantic retrieval slice, not yet the full product: canonical venue/branch records, normalized menu catalogues, robust booking workflows, worker lease recovery, scheduled refresh, MCP and production deployment remain outstanding.
+The current vertical slice performs live public-web discovery, persists source-backed claims, and supports human review. Approved claims are queued for local CPU embedding and Milvus indexing; semantic search retrieves vector matches and hydrates the authoritative approved records from PostgreSQL. The semantic layer now indexes approved claims and active canonical entities. PostgreSQL models venues and branches, relationships, menus and priced items, contacts, booking capabilities, events, source evidence, duplicate candidates and audited merges. Consumers can use semantic claim search, semantic entity search or hybrid keyword/vector retrieval. Automated conversion of raw research into curated records, full media/OCR ingestion, scheduled refresh, MCP, authentication and production operations remain outstanding.
 
 ## Local development
 
@@ -44,13 +44,13 @@ Delete local database data only when deliberately resetting the environment:
 docker compose down -v
 ```
 
-After starting the vector profile, backfill claims that were approved before semantic indexing was added:
+After starting the vector profile, backfill approved claims and active entities:
 
 ```bash
 docker compose exec researcher python -m lifestyle_intelligence.semantic_reindex
 ```
 
-The researcher worker consumes the queued index jobs. Query with `GET /api/knowledge/semantic-search?q=...`.
+The researcher worker consumes the queued index jobs. Available retrieval endpoints are `GET /api/knowledge/search?q=...` (keyword), `GET /api/knowledge/semantic-search?q=...` (approved claims), `GET /api/knowledge/semantic-entities?q=...` (canonical entities) and `GET /api/knowledge/hybrid-search?q=...` (combined ranking). Inspect indexing with `GET /api/knowledge/index-status`.
 
 ## Architecture
 
@@ -60,7 +60,7 @@ See:
 - [Deployment and distribution](docs/deployment-and-distribution.md)
 - [Consumer integration contract](docs/consumer-integration.md)
 
-PostgreSQL remains the canonical store. The optional Milvus collection is a derived semantic index using 384-dimensional `BAAI/bge-small-en-v1.5` embeddings generated locally by FastEmbed. Approving a claim enqueues an index job; rejecting or returning it to review enqueues removal. Semantic search returns only IDs from Milvus, then fetches current approved claim records and source evidence from PostgreSQL. Milvus remains replaceable and must be evaluated against pgvector with a Ghana-focused relevance set before becoming mandatory. Source documents and media are stored separately from vector records.
+PostgreSQL remains the canonical store. Milvus is a derived index using 384-dimensional `BAAI/bge-small-en-v1.5` embeddings generated locally by FastEmbed. Claim approval and entity changes enqueue durable index jobs. Search returns candidate IDs from Milvus, then fetches current approved claims or active canonical entities from PostgreSQL. Hybrid search uses reciprocal-rank fusion. Milvus remains replaceable and must be evaluated against pgvector with a Ghana-focused relevance set before becoming mandatory. Source documents and media are stored separately from vector records.
 
 ## Deployment and distribution
 
@@ -79,6 +79,8 @@ No production host, cloud, domain or paid acquisition provider is selected by th
 - Preserve actionable booking paths, channels, form requirements and inspection state, not merely URLs.
 - Do not infer current prices or availability from old listings.
 - PostgreSQL is authoritative; vector search is a derived projection.
-- Semantic retrieval indexes approved claims only; vector metadata never replaces canonical records or source evidence.
+- Semantic retrieval indexes approved claims and active canonical entities; vector metadata never replaces canonical records or source evidence.
+- Branches are separate entities. Duplicate merges preserve aliases and historical entity records.
+- Menu prices are stored as integer minor units with explicit currency. Listed price and availability are not assumed current without fresh evidence.
 - No paid acquisition provider is a core dependency.
 - Never submit a booking, order or message without explicit user approval.
