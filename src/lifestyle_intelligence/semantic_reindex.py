@@ -7,6 +7,7 @@ from sqlalchemy import select
 from lifestyle_intelligence.db import SessionLocal, init_db
 from lifestyle_intelligence.models import (
     ExtractedClaim,
+    KnowledgeEntity,
     KnowledgeIndexJob,
     KnowledgeIndexJobStatus,
     KnowledgeIndexOperation,
@@ -27,13 +28,25 @@ def main() -> None:
             session.add(
                 KnowledgeIndexJob(
                     claim_id=claim.id,
+                    record_type="claim",
                     operation=KnowledgeIndexOperation.upsert,
                     status=KnowledgeIndexJobStatus.queued,
                 )
             )
             queued += 1
+        entities = session.scalars(
+            select(KnowledgeEntity).where(KnowledgeEntity.status == "active")
+        ).all()
+        for entity in entities:
+            session.add(KnowledgeIndexJob(
+                claim_id=entity.id,
+                record_type="entity",
+                operation=KnowledgeIndexOperation.upsert,
+                status=KnowledgeIndexJobStatus.queued,
+            ))
+            queued += 1
         session.commit()
-    print(f"Queued {queued} approved claim(s) for semantic indexing.")
+    print(f"Queued {queued} approved claims and active entities for semantic indexing.")
 
 
 if __name__ == "__main__":
