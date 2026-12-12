@@ -46,8 +46,8 @@ Run the research-only stack with `docker compose up --build -d`. To enable seman
 - The Milvus collection uses a 384-dimensional cosine vector. Changing the embedding model or dimension requires a new collection/reindex plan; do not mix vectors from different models in one collection.
 - The first version records failed index jobs after bounded retries. Index jobs are claimed under a database row lock so a worker crash rolls the claim back to queued. Automated lease recovery and dead-letter operations remain to be built.
 - Backfill approved claims and active entities with `python -m lifestyle_intelligence.semantic_reindex` inside the API or researcher container. The command queues idempotent upserts; the researcher worker performs the actual embedding and Milvus writes.
-- Canonical entities distinguish venues from branches, preserve parent-child structure, and link to source-backed claims. Entity graph endpoints expose menus and menu items (prices stored in minor currency units, e.g. pesewas), contacts, booking capabilities and events.
-- Duplicate candidates are surfaced for human review. Explicit entity merge preserves the retired name as an alias, reassigns linked records and relationships, retains the merged entity record, and refreshes semantic indexing.
+- Canonical entities distinguish venues from branches, preserve parent-child structure, and link to source-backed claims. Entity graph endpoints expose menus, items and variants (prices stored in minor currency units, e.g. pesewas), contacts, booking capabilities and events. Structured edits enqueue fresh entity embeddings.
+- Duplicate candidates and claim-to-entity suggestions are surfaced for human review. Curators can link claims explicitly. Explicit entity merge preserves the retired name as an alias, reassigns linked records and relationships, retains the merged entity record, and refreshes semantic indexing.
 - Index health is available at `GET /api/knowledge/index-status`; failed jobs can be retried through `POST /api/knowledge/index-jobs/{job_id}/retry`.
 
 ## Known limitations
