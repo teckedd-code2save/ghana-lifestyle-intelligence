@@ -14,7 +14,7 @@ The Lifestyle Agent consumes supported interfaces. It does not couple directly t
 
 The live-research branch contains the goal workspace, FastAPI service, PostgreSQL persistence, a separate PostgreSQL-backed worker, a free DuckDuckGo HTML discovery adapter, public-page inspection, source observations and reviewable claims. Search results are candidate evidence, not verified facts. Websites may block automated access, and every claim remains subject to human review.
 
-The current vertical slice performs live public-web discovery, persists source-backed claims, and supports human review. Approved claims are queued for local CPU embedding and Milvus indexing; semantic search retrieves vector matches and hydrates the authoritative approved records from PostgreSQL. The semantic layer now indexes approved claims and active canonical entities. PostgreSQL models venues and branches, relationships, menus and priced items, contacts, booking capabilities, events, source evidence, duplicate candidates and audited merges. Consumers can use semantic claim search, semantic entity search or hybrid keyword/vector retrieval. Automated conversion of raw research into curated records, full media/OCR ingestion, scheduled refresh, MCP, authentication and production operations remain outstanding.
+The current vertical slice performs live public-web discovery, persists source-backed claims, and supports human review. Approved claims are queued for local CPU embedding and Milvus indexing; semantic search retrieves vector matches and hydrates the authoritative approved records from PostgreSQL. The semantic layer now indexes approved claims and active canonical entities. PostgreSQL models venues and branches, relationships, menus and priced items, contacts, booking capabilities, events, source evidence, duplicate candidates and audited merges. Consumers use one unified search endpoint that combines keyword, semantic, canonical-entity, menu-item and event retrieval. A coverage endpoint reports the current knowledge inventory, information completeness, geographic distribution, review pipeline and indexing queue health. Automated conversion of raw research into curated records, full media/OCR ingestion, scheduled refresh, MCP, authentication and production operations remain outstanding.
 
 ## Local development
 
@@ -50,7 +50,7 @@ After starting the vector profile, backfill approved claims and active entities:
 docker compose exec researcher python -m lifestyle_intelligence.semantic_reindex
 ```
 
-The researcher worker consumes the queued index jobs. Available retrieval endpoints are `GET /api/knowledge/search?q=...` (keyword), `GET /api/knowledge/semantic-search?q=...` (approved claims), `GET /api/knowledge/semantic-entities?q=...` (canonical entities) and `GET /api/knowledge/hybrid-search?q=...` (combined ranking). Inspect indexing with `GET /api/knowledge/index-status`.
+The researcher worker consumes queued index jobs. Consumers search through one interface: `GET /api/knowledge/search?q=...`. It combines keyword matching, multilingual Milvus retrieval, canonical entities, menu items and events, with optional `city`, `area` and `entity_type` filters. Inspect the live knowledge inventory and coverage at `GET /api/knowledge/coverage`. Indexing operations remain administrative: `GET /api/knowledge/index-status`.
 
 ## Architecture
 
@@ -61,7 +61,7 @@ See:
 - [Deployment and distribution](docs/deployment-and-distribution.md)
 - [Consumer integration contract](docs/consumer-integration.md)
 
-PostgreSQL remains the canonical store. Milvus is a derived index using 384-dimensional `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` embeddings generated locally by FastEmbed. Claim approval and entity changes enqueue durable index jobs. Search returns candidate IDs from Milvus, then fetches current approved claims or active canonical entities from PostgreSQL. Hybrid search uses reciprocal-rank fusion. Milvus remains replaceable and must be evaluated against pgvector with a Ghana-focused relevance set before becoming mandatory. Source documents and media are stored separately from vector records.
+PostgreSQL remains the canonical store. Milvus is a derived index using 384-dimensional `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` embeddings generated locally by FastEmbed. Claim approval and entity changes enqueue durable index jobs. The unified search returns current approved claims and active canonical entities hydrated from PostgreSQL, plus structured menu-item and event matches. Keyword, semantic and structured rankings are combined with reciprocal-rank fusion. Milvus remains replaceable and must be evaluated against pgvector with a Ghana-focused relevance set before becoming mandatory. Source documents and media are stored separately from vector records.
 
 ## Deployment and distribution
 
