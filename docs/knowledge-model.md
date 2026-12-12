@@ -39,7 +39,7 @@ This is an auditable merge, not a destructive delete. Review candidates before i
 
 ## Semantic indexing
 
-FastEmbed generates 384-dimensional BAAI/bge-small-en-v1.5 embeddings on CPU. Milvus stores claim IDs and entity:<id> IDs. Claim vectors are indexed only while their claims are approved. Entity vectors combine canonical name, type, description, location, attributes and approved linked claims.
+FastEmbed generates 384-dimensional multilingual sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 embeddings on CPU. Milvus stores claim IDs and entity:<id> IDs. Claim vectors are indexed only while their claims are approved. Entity vectors combine canonical name, type, description, location, attributes and approved linked claims.
 
 Index updates are queued transactionally with review/entity changes. The worker claims one job with FOR UPDATE SKIP LOCKED. It retries up to five times, then records a failed job for explicit retry. If the worker crashes during processing, the open transaction rolls back and the job remains queued.
 
