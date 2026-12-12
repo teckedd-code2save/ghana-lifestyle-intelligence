@@ -350,6 +350,8 @@ def update_entity(entity_id: str, payload: EntityUpdate, session: Session = Depe
     changes = payload.model_dump(exclude_unset=True)
     if "canonical_name" in changes and changes["canonical_name"] is not None:
         normalized = _normalize_entity_name(changes["canonical_name"])
+        if not normalized:
+            raise HTTPException(status_code=422, detail="Entity name has no searchable characters")
         duplicate = session.scalar(select(KnowledgeEntity).where(
             KnowledgeEntity.id != entity_id,
             KnowledgeEntity.entity_type == entity.entity_type,
@@ -791,8 +793,12 @@ def merge_entities(source_id: str, target_id: str, session: Session = Depends(ge
     alias_values = [source.canonical_name]
     aliases = session.scalars(select(EntityAlias).where(EntityAlias.entity_id == source.id)).all()
     alias_values.extend(alias.alias for alias in aliases)
+    seen_normalized_aliases = set()
     for alias_value in dict.fromkeys(alias_values):
         normalized_alias = _normalize_entity_name(alias_value)
+        if not normalized_alias or normalized_alias in seen_normalized_aliases:
+            continue
+        seen_normalized_aliases.add(normalized_alias)
         existing_alias = session.scalar(select(EntityAlias).where(
             EntityAlias.entity_id == target.id,
             EntityAlias.normalized_alias == normalized_alias,
