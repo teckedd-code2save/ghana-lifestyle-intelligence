@@ -13,7 +13,8 @@ The current branch provides the first evidence-to-review-to-consumer flow:
 - `GET /api/claims`: list extracted claims, optionally filtered by review status.
 - `PATCH /api/claims/{id}/review`: approve, reject or return a claim to review.
 - `GET /api/knowledge/claims`: return approved claims for a consuming application.
-- `GET /api/knowledge/search?q=...`: keyword search across approved claim subjects and extracted values.\n- `GET /api/knowledge/semantic-search?q=...`: semantic retrieval over approved claims indexed in Milvus; results are hydrated from PostgreSQL.
+- `GET /api/knowledge/search?q=...`: keyword search across approved claim subjects and extracted values.
+- `GET /api/knowledge/semantic-search?q=...`: semantic retrieval over approved claims indexed in Milvus; results are hydrated from PostgreSQL.
 - `GET /docs`: interactive OpenAPI contract.
 
 Claims are not canonical entities yet. This first consumer feed intentionally exposes approved claims with their source URL and observation timestamp. It does not claim to be the final Lifestyle Agent search API.
