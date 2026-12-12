@@ -122,13 +122,13 @@ def process_one_index_job(service=None) -> bool:
                         ) if part)
                         for variant in variants
                     ] + [
-                        f"contact {contact.channel} {contact.value} {contact.label}"
+                        f"contact {contact.channel} {contact.value} {contact.label} {contact.status}"
                         for contact in contacts
                     ] + [
-                        f"booking {booking.channel} {booking.instructions}"
+                        f"booking {booking.channel} {booking.instructions} {booking.capability_status}"
                         for booking in bookings
                     ] + [
-                        f"event {event.title} {event.description}"
+                        f"event {event.title} {event.description} {event.starts_at} {event.status}"
                         for event in events
                     ] + [
                         f"relationship {relation.relation_type} {relation.attributes}"
