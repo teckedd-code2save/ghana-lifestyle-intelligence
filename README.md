@@ -14,7 +14,7 @@ The Lifestyle Agent consumes supported interfaces. It does not couple directly t
 
 The live-research branch contains the goal workspace, FastAPI service, PostgreSQL persistence, a separate PostgreSQL-backed worker, a free DuckDuckGo HTML discovery adapter, public-page inspection, source observations and reviewable claims. Search results are candidate evidence, not verified facts. Websites may block automated access, and every claim remains subject to human review.
 
-The current vertical slice performs live public-web discovery, persists source-backed claims, and supports human review. Approved claims are queued for local CPU embedding and Milvus indexing; semantic search retrieves vector matches and hydrates the authoritative approved records from PostgreSQL. The semantic layer now indexes approved claims and active canonical entities. PostgreSQL models venues and branches, relationships, menus and priced items, contacts, booking capabilities, events, source evidence, duplicate candidates and audited merges. Consumers use one unified search endpoint that combines keyword, semantic, canonical-entity, menu-item and event retrieval. A coverage endpoint reports the current knowledge inventory, information completeness, geographic distribution, review pipeline and indexing queue health. Automated conversion of raw research into curated records, full media/OCR ingestion, scheduled refresh, MCP, authentication and production operations remain outstanding.
+The current vertical slice performs live public-web discovery, persists source-backed claims, and supports human review. Approved claims are queued for local CPU embedding and Milvus indexing; semantic search retrieves vector matches and hydrates the authoritative approved records from PostgreSQL. The semantic layer now indexes approved claims and active canonical entities. PostgreSQL models venues and branches, relationships, menus and priced items, contacts, booking capabilities, events, source evidence, duplicate candidates and audited merges. Consumers use one unified search endpoint that combines keyword, semantic, canonical-entity, menu-item and event retrieval. A coverage endpoint reports the current knowledge inventory, information completeness, geographic distribution, review pipeline and indexing queue health. Automated conversion of raw research into curated records, automated media discovery, scheduled refresh, MCP, authentication and production operations remain outstanding.
 
 ## Local development
 
@@ -67,7 +67,7 @@ PostgreSQL remains the canonical store. Milvus is a derived index using 384-dime
 
 The application is packaged as a container and the Compose topology supports local integration. Production deployment is a separate release gate requiring migrations, persistent source/media storage, secrets, backups, access controls, monitoring, and worker/scheduler health.
 
-The service is distributed to consuming applications through versioned REST and MCP interfaces. The Lifestyle Agent is the first intended consumer. Public data exports or open access are not assumed; source terms, media rights, privacy and abuse controls govern any broader distribution.
+The REST API is unversioned. A versioned adapter and MCP are planned. The Lifestyle Agent is the first intended consumer. Public data exports or open access are not assumed; source terms, media rights, privacy and abuse controls govern any broader distribution.
 
 No production host, cloud, domain or paid acquisition provider is selected by this repository. Deploy only to an explicitly approved environment.
 
@@ -85,3 +85,7 @@ No production host, cloud, domain or paid acquisition provider is selected by th
 - Menu prices are stored as integer minor units with explicit currency. Listed price and availability are not assumed current without fresh evidence.
 - No paid acquisition provider is a core dependency.
 - Never submit a booking, order or message without explicit user approval.
+
+## Validation and index operations
+
+See [repeatable local validation](validation/README.md) for the PostgreSQL and Milvus Lite acceptance test, local PDF and image intake, vector ID reconciliation and paired relevance scoring. The default cosine floor of 0.35 is provisional. Calibrate it on held-out Ghanaian queries before rollout.

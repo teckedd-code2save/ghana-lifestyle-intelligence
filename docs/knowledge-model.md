@@ -53,6 +53,6 @@ Run python -m lifestyle_intelligence.semantic_reindex to enqueue a full idempote
 
 - Research extraction still produces evidence and reviewable claims. The workspace suggests possible entity matches and lets a curator explicitly link evidence; it does not automatically create canonical entities or promote extracted menu/contact/booking candidates into trusted structured records. Structured records can be corrected through PATCH endpoints, and each correction refreshes the entity vector.
 - The API is not yet authenticated or tenant-scoped. Do not expose it publicly or use it for production writes before access control is added.
-- No object-storage media pipeline, image OCR, menu-PDF ingestion or field-level scheduler is implemented yet.
+- Local image and PDF import produces reviewable text via ingest_media. Managed object storage, automated media discovery and field-level scheduling are pending.
 - Semantic relevance has not yet been benchmarked against a Ghana-specific judged query set. Milvus is replaceable; pgvector should be benchmarked before choosing a permanent backend.
 - The initial database bootstrap uses SQLAlchemy create_all plus small additive upgrades. A versioned Alembic migration history is still required before production deployments.

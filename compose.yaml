@@ -22,9 +22,17 @@ services:
       APP_NAME: Ghana Lifestyle Intelligence
       ENVIRONMENT: ${ENVIRONMENT:-development}
       DATABASE_URL: postgresql+psycopg://lifestyle:${POSTGRES_PASSWORD:-local-development-only}@postgres:5432/lifestyle
-      MILVUS_URI: http://milvus:19530
+      MILVUS_URI: ${MILVUS_URI:-http://milvus:19530}
+      MILVUS_TOKEN: ${MILVUS_TOKEN:-}
+      MILVUS_COLLECTION: ${MILVUS_COLLECTION:-lifestyle_knowledge_multi_minilm_l12_v2}
+      SEMANTIC_MIN_COSINE: ${SEMANTIC_MIN_COSINE:-0.35}
+      MEDIA_DIR: /data/media
+      FASTEMBED_CACHE_PATH: /data/models
+    volumes:
+      - media_data:/data/media
+      - model_cache:/data/models
     ports:
-      - "${APP_PORT:-8000}:8000"
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -44,7 +52,15 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://lifestyle:${POSTGRES_PASSWORD:-local-development-only}@postgres:5432/lifestyle
       RESEARCH_POLL_SECONDS: ${RESEARCH_POLL_SECONDS:-3}
-      MILVUS_URI: http://milvus:19530
+      MILVUS_URI: ${MILVUS_URI:-http://milvus:19530}
+      MILVUS_TOKEN: ${MILVUS_TOKEN:-}
+      MILVUS_COLLECTION: ${MILVUS_COLLECTION:-lifestyle_knowledge_multi_minilm_l12_v2}
+      SEMANTIC_MIN_COSINE: ${SEMANTIC_MIN_COSINE:-0.35}
+      MEDIA_DIR: /data/media
+      FASTEMBED_CACHE_PATH: /data/models
+    volumes:
+      - media_data:/data/media
+      - model_cache:/data/models
     depends_on:
       postgres:
         condition: service_healthy
@@ -82,9 +98,11 @@ services:
     environment:
       ETCD_ENDPOINTS: etcd:2379
       MINIO_ADDRESS: minio:9000
+      MINIO_ACCESS_KEY_ID: minioadmin
+      MINIO_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-local-minio-only}
     ports:
-      - "19530:19530"
-      - "9091:9091"
+      - "127.0.0.1:19530:19530"
+      - "127.0.0.1:9091:9091"
     volumes:
       - milvus_data:/var/lib/milvus
     depends_on: [etcd, minio]
@@ -95,3 +113,5 @@ volumes:
   milvus_etcd:
   milvus_minio:
   milvus_data:
+  media_data:
+  model_cache:

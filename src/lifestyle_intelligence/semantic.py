@@ -4,9 +4,9 @@ PostgreSQL remains authoritative. Milvus stores record IDs and vectors as a
 rebuildable projection; search hits are hydrated and validated against current
 canonical PostgreSQL state before they are returned.
 """
+
 from __future__ import annotations
 
-import logging
 from functools import lru_cache
 from collections.abc import Sequence
 from typing import Protocol
@@ -15,6 +15,7 @@ from pymilvus import MilvusClient
 
 from lifestyle_intelligence.config import settings
 from lifestyle_intelligence.models import ExtractedClaim
+
 
 class EmbeddingProvider(Protocol):
     def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
@@ -42,14 +43,17 @@ class FastEmbedProvider:
 
 
 class MilvusVectorIndex:
-    def __init__(self, client: MilvusClient | None = None):
+    def __init__(self, client: MilvusClient | None = None, *, create: bool = True):
         self.client = client or MilvusClient(
             uri=settings.milvus_uri,
-            token=settings.milvus_token,
+            token=settings.milvus_token or "",
+            timeout=3,
         )
         self.collection = settings.milvus_collection
         self.dimension = settings.embedding_dimension
-        if not self.client.has_collection(self.collection):
+        if not self.client.has_collection(self.collection, timeout=3):
+            if not create:
+                raise RuntimeError("The configured collection does not exist")
             self.client.create_collection(
                 collection_name=self.collection,
                 dimension=self.dimension,
@@ -58,7 +62,24 @@ class MilvusVectorIndex:
                 max_length=80,
                 vector_field_name="embedding",
                 metric_type="COSINE",
+                consistency_level="Strong",
+                timeout=15,
             )
+
+    def record_ids(self):
+        iterator = self.client.query_iterator(
+            self.collection,
+            output_fields=["claim_id"],
+            batch_size=512,
+            consistency_level="Strong",
+            timeout=15,
+        )
+        try:
+            while batch := iterator.next():
+                for row in batch:
+                    yield row["claim_id"]
+        finally:
+            iterator.close()
 
     def upsert(self, record_id: str, vector: list[float]) -> None:
         if len(vector) != self.dimension:
@@ -69,12 +90,14 @@ class MilvusVectorIndex:
         self.client.upsert(
             collection_name=self.collection,
             data=[{"claim_id": record_id, "embedding": vector}],
+            timeout=10,
         )
 
     def delete(self, record_id: str) -> None:
         self.client.delete(
             collection_name=self.collection,
             ids=[record_id],
+            timeout=10,
         )
 
     def search(self, vector: list[float], limit: int) -> list[str]:
@@ -88,8 +111,11 @@ class MilvusVectorIndex:
             data=[vector],
             limit=limit,
             output_fields=[],
+            timeout=3,
         )
-        return [str(hit["id"]) for hit in results[0]]
+        return [
+            str(hit["id"]) for hit in results[0] if hit["distance"] >= settings.semantic_min_cosine
+        ]
 
 
 def claim_document(claim: ExtractedClaim) -> str:
@@ -119,10 +145,12 @@ class SemanticKnowledgeService:
             self.index.delete(f"entity:{entity.id}")
             return
         import json
+
         location = json.dumps(entity.location, ensure_ascii=False, sort_keys=True, default=str)
         attributes = json.dumps(entity.attributes, ensure_ascii=False, sort_keys=True, default=str)
         document = "\n".join(
-            part for part in (
+            part
+            for part in (
                 entity.canonical_name,
                 entity.entity_type.replace("_", " "),
                 entity.description,
@@ -131,7 +159,8 @@ class SemanticKnowledgeService:
                 *[str(alias) for alias in aliases],
                 *[str(item) for item in related_texts],
                 *[claim_document(claim) for claim in claims],
-            ) if part
+            )
+            if part
         )
         vector = self.embeddings.embed([document])[0]
         self.index.upsert(f"entity:{entity.id}", vector)
@@ -153,4 +182,5 @@ class SemanticKnowledgeService:
 
 @lru_cache(maxsize=1)
 def build_semantic_service() -> SemanticKnowledgeService:
-    return SemanticKnowledgeService(FastEmbedProvider(), MilvusVectorIndex())
+    index = MilvusVectorIndex()
+    return SemanticKnowledgeService(FastEmbedProvider(), index)

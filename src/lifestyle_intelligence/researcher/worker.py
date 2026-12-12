@@ -15,7 +15,7 @@ from lifestyle_intelligence.db import SessionLocal, init_db
 from lifestyle_intelligence.models import (
     ExtractedClaim, EntityAlias, EntityClaimLink, KnowledgeEntity, KnowledgeIndexJob, KnowledgeIndexJobStatus,
     Menu, MenuItem, MenuItemVariant, ContactPoint, BookingCapability, LifestyleEvent, KnowledgeRelationship,
-    KnowledgeIndexOperation, ResearchRun, RunStatus, ReviewStatus,
+    ResearchRun, RunStatus, ReviewStatus,
 )
 from lifestyle_intelligence.researcher.coordinator import ResearchCoordinator
 from lifestyle_intelligence.researcher.live_web import LiveWebResearchTool
@@ -64,9 +64,17 @@ def process_one_index_job(service=None) -> bool:
                 active_service = build_semantic_service()
             else:
                 active_service = service
+            # Serialize changes per record. A retry must project current state,
+            # even if a later review has superseded the original operation.
+            if session.get_bind().dialect.name == "postgresql":
+                from sqlalchemy import text
+                session.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+                    {"key": f"{job.record_type}:{job.claim_id}"},
+                )
             if job.record_type == "entity":
                 entity = session.get(KnowledgeEntity, job.claim_id)
-                if job.operation == KnowledgeIndexOperation.upsert and entity is not None:
+                if entity is not None and entity.status == "active":
                     linked_claim_ids = session.scalars(
                         select(EntityClaimLink.claim_id).where(EntityClaimLink.entity_id == entity.id)
                     ).all()
@@ -140,8 +148,7 @@ def process_one_index_job(service=None) -> bool:
             else:
                 claim = session.get(ExtractedClaim, job.claim_id)
                 if (
-                    job.operation == KnowledgeIndexOperation.upsert
-                    and claim is not None
+                    claim is not None
                     and claim.review_status == ReviewStatus.approved
                 ):
                     active_service.index_claim(claim)
@@ -186,7 +193,9 @@ def main() -> None:
     poll_seconds = max(1, int(os.getenv("RESEARCH_POLL_SECONDS", "3")))
     while True:
         try:
-            if not process_one_index_job() and not process_one():
+            indexed = process_one_index_job()
+            researched = process_one()
+            if not indexed and not researched:
                 time.sleep(poll_seconds)
         except Exception:
             logger.exception("Research worker iteration failed")

@@ -1,14 +1,14 @@
 from datetime import datetime, timezone
-import logging
 import re
 from difflib import SequenceMatcher
 import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import String, cast, func, or_, select
-from sqlalchemy.orm import Session, joinedload, aliased
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, joinedload
 
 from lifestyle_intelligence.db import get_session
+from lifestyle_intelligence.search import Filters, search
 from lifestyle_intelligence.models import (
     ExtractedClaim,
     KnowledgeIndexJob,
@@ -41,7 +41,7 @@ from lifestyle_intelligence.schemas import (
 )
 
 router = APIRouter(prefix="/api")
-logger = logging.getLogger(__name__)
+
 
 
 @router.get("/goals", response_model=list[GoalRead])
@@ -274,136 +274,16 @@ def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
     if len(query)<2: raise HTTPException(status_code=422, detail="Query must contain at least 2 non-space characters")
     if min_price_minor is not None and max_price_minor is not None and min_price_minor > max_price_minor:
         raise HTTPException(status_code=422, detail="Minimum price cannot exceed maximum price")
-    if starts_after and starts_before and starts_after > starts_before:
+    def utc(dt):
+        if dt is None:
+            return None
+        return dt.astimezone(timezone.utc) if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+    after, before = utc(starts_after), utc(starts_before)
+    if after and before and after > before:
         raise HTTPException(status_code=422, detail="Start date range is invalid")
-    term=f"%{query}%"; scores={}; sources={}; records={}
-    def add(kind, record_id, source, rank, record):
-        key=(kind,record_id); scores[key]=scores.get(key,0.0)+1.0/(60+rank)
-        sources.setdefault(key,[])
-        if source not in sources[key]: sources[key].append(source)
-        records[key]=record
-    claims=session.scalars(select(ExtractedClaim).options(joinedload(ExtractedClaim.observation)).where(
-        ExtractedClaim.review_status==ReviewStatus.approved,
-        or_(ExtractedClaim.subject.ilike(term),cast(ExtractedClaim.value,String).ilike(term))
-    ).order_by(ExtractedClaim.created_at.desc()).limit(limit*3)).all()
-    for rank,claim in enumerate(claims,1): add("claim",claim.id,"keyword",rank,_claim_response(claim))
-    normalized=_normalize_entity_name(query)
-    stmt=select(KnowledgeEntity).where(KnowledgeEntity.status=="active")
-    if entity_type: stmt=stmt.where(KnowledgeEntity.entity_type==entity_type)
-    if city: stmt=stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{city}%"))
-    if area: stmt=stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{area}%"))
-    if min_price_minor is not None or max_price_minor is not None:
-        price_query=select(Menu.entity_id).join(MenuItem,MenuItem.menu_id==Menu.id).where(
-            MenuItem.price_minor.is_not(None),
-            MenuItem.price_minor >= (min_price_minor if min_price_minor is not None else 0),
-            MenuItem.price_minor <= (max_price_minor if max_price_minor is not None else 2_147_483_647))
-        if currency: price_query=price_query.where(MenuItem.currency==currency)
-        stmt=stmt.where(KnowledgeEntity.id.in_(price_query))
-    if starts_after is not None or starts_before is not None:
-        event_query=select(LifestyleEvent.entity_id)
-        if starts_after: event_query=event_query.where(LifestyleEvent.starts_at>=starts_after)
-        if starts_before: event_query=event_query.where(LifestyleEvent.starts_at<=starts_before)
-        stmt=stmt.where(KnowledgeEntity.id.in_(event_query))
-    aliases=select(EntityAlias.entity_id).where(EntityAlias.normalized_alias.ilike(f"%{normalized}%"))
-    stmt=stmt.where(or_(KnowledgeEntity.normalized_name.ilike(f"%{normalized}%"),
-        KnowledgeEntity.id.in_(aliases),KnowledgeEntity.canonical_name.ilike(term),
-        KnowledgeEntity.description.ilike(term),cast(KnowledgeEntity.attributes,String).ilike(term)))
-    entities=session.scalars(stmt.order_by(KnowledgeEntity.canonical_name).limit(limit*3)).all()
-    for rank,entity in enumerate(entities,1):
-        add("entity",entity.id,"keyword",rank,EntityRead.model_validate(entity).model_dump(mode="json"))
-    item_stmt=select(MenuItem,Menu,KnowledgeEntity).join(Menu,MenuItem.menu_id==Menu.id).join(
-        KnowledgeEntity,Menu.entity_id==KnowledgeEntity.id).where(KnowledgeEntity.status=="active",
-        or_(MenuItem.name.ilike(term),MenuItem.description.ilike(term),func.coalesce(MenuItem.category,"").ilike(term)))
-    if city: item_stmt=item_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{city}%"))
-    if area: item_stmt=item_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{area}%"))
-    if min_price_minor is not None: item_stmt=item_stmt.where(MenuItem.price_minor >= min_price_minor)
-    if max_price_minor is not None: item_stmt=item_stmt.where(MenuItem.price_minor <= max_price_minor)
-    if currency: item_stmt=item_stmt.where(MenuItem.currency==currency)
-    if entity_type: item_stmt=item_stmt.where(KnowledgeEntity.entity_type==entity_type)
-    for rank,(item,menu,entity) in enumerate(session.execute(item_stmt.limit(limit*2)).all(),1):
-        add("menu_item",item.id,"structured",rank,{"id":item.id,"name":item.name,"description":item.description,
-            "category":item.category,"price_minor":item.price_minor,"currency":item.currency,
-            "availability":item.availability,"menu":{"id":menu.id,"title":menu.title,"status":menu.status},
-            "entity":EntityRead.model_validate(entity).model_dump(mode="json"),"observed_at":item.observed_at.isoformat()})
-    variant_stmt=select(MenuItemVariant,MenuItem,Menu,KnowledgeEntity).join(
-        MenuItem,MenuItemVariant.menu_item_id==MenuItem.id).join(
-        Menu,MenuItem.menu_id==Menu.id).join(KnowledgeEntity,Menu.entity_id==KnowledgeEntity.id).where(
-        KnowledgeEntity.status=="active",or_(MenuItemVariant.name.ilike(term),
-        MenuItem.name.ilike(term),cast(MenuItemVariant.attributes,String).ilike(term)))
-    if city: variant_stmt=variant_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{city}%"))
-    if area: variant_stmt=variant_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{area}%"))
-    if min_price_minor is not None: variant_stmt=variant_stmt.where(MenuItemVariant.price_minor>=min_price_minor)
-    if max_price_minor is not None: variant_stmt=variant_stmt.where(MenuItemVariant.price_minor<=max_price_minor)
-    if currency: variant_stmt=variant_stmt.where(MenuItemVariant.currency==currency)
-    if entity_type: variant_stmt=variant_stmt.where(KnowledgeEntity.entity_type==entity_type)
-    for rank,(variant,item,menu,entity) in enumerate(session.execute(variant_stmt.limit(limit*2)).all(),1):
-        add("menu_variant",variant.id,"structured",rank,{"id":variant.id,"name":variant.name,
-            "price_minor":variant.price_minor,"currency":variant.currency,"availability":variant.availability,
-            "attributes":variant.attributes,"menu_item":{"id":item.id,"name":item.name},
-            "menu":{"id":menu.id,"title":menu.title},"entity":EntityRead.model_validate(entity).model_dump(mode="json"),
-            "observed_at":variant.observed_at.isoformat()})
-    venue_alias=aliased(KnowledgeEntity)
-    event_stmt=select(LifestyleEvent,KnowledgeEntity,venue_alias).join(
-        KnowledgeEntity,LifestyleEvent.entity_id==KnowledgeEntity.id
-    ).outerjoin(venue_alias,LifestyleEvent.venue_entity_id==venue_alias.id).where(
-        KnowledgeEntity.status=="active",or_(LifestyleEvent.title.ilike(term),LifestyleEvent.description.ilike(term)))
-    event_location=func.coalesce(cast(venue_alias.location,String),cast(KnowledgeEntity.location,String))
-    if city: event_stmt=event_stmt.where(event_location.ilike(f"%{city}%"))
-    if area: event_stmt=event_stmt.where(event_location.ilike(f"%{area}%"))
-    if starts_after: event_stmt=event_stmt.where(LifestyleEvent.starts_at >= starts_after)
-    if starts_before: event_stmt=event_stmt.where(LifestyleEvent.starts_at <= starts_before)
-    if min_price_minor is not None: event_stmt=event_stmt.where(LifestyleEvent.price_minor >= min_price_minor)
-    if max_price_minor is not None: event_stmt=event_stmt.where(LifestyleEvent.price_minor <= max_price_minor)
-    if currency: event_stmt=event_stmt.where(LifestyleEvent.currency==currency)
-    if entity_type: event_stmt=event_stmt.where(KnowledgeEntity.entity_type==entity_type)
-    for rank,(event,entity,venue) in enumerate(session.execute(event_stmt.limit(limit*2)).all(),1):
-        add("event",event.id,"structured",rank,{"id":event.id,"title":event.title,"description":event.description,
-            "starts_at":event.starts_at.isoformat() if event.starts_at else None,
-            "ends_at":event.ends_at.isoformat() if event.ends_at else None,"price_minor":event.price_minor,
-            "currency":event.currency,"status":event.status,"entity":EntityRead.model_validate(entity).model_dump(mode="json"),
-            "venue":EntityRead.model_validate(venue).model_dump(mode="json") if venue else None,
-            "venue_entity_id":event.venue_entity_id,"source_observation_id":event.source_observation_id})
-    semantic_available=True
-    try:
-        from lifestyle_intelligence.semantic import build_semantic_service
-        vector_ids=build_semantic_service().search_ids(query,limit*5)
-        claim_ids=[x for x in vector_ids if not x.startswith("entity:")]
-        entity_ids=[x.removeprefix("entity:") for x in vector_ids if x.startswith("entity:")]
-        if claim_ids:
-            found=session.scalars(select(ExtractedClaim).options(joinedload(ExtractedClaim.observation)).where(
-                ExtractedClaim.id.in_(claim_ids),ExtractedClaim.review_status==ReviewStatus.approved)).all()
-            by_id={x.id:x for x in found}
-            for rank,rid in enumerate(claim_ids,1):
-                if rid in by_id: add("claim",rid,"semantic",rank,_claim_response(by_id[rid]))
-        if entity_ids:
-            found=session.scalars(select(KnowledgeEntity).where(KnowledgeEntity.id.in_(entity_ids),
-                KnowledgeEntity.status=="active")).all(); by_id={x.id:x for x in found}
-            for rank,rid in enumerate(entity_ids,1):
-                entity=by_id.get(rid)
-                if entity is None or (entity_type and entity.entity_type!=entity_type): continue
-                loc=str(entity.location or {}).casefold()
-                if city and city.casefold() not in loc: continue
-                if area and area.casefold() not in loc: continue
-                if min_price_minor is not None or max_price_minor is not None:
-                    price_check=select(MenuItem.id).join(Menu,MenuItem.menu_id==Menu.id).where(
-                        Menu.entity_id==entity.id,MenuItem.price_minor.is_not(None),
-                        MenuItem.price_minor >= (min_price_minor if min_price_minor is not None else 0),
-                        MenuItem.price_minor <= (max_price_minor if max_price_minor is not None else 2_147_483_647))
-                    if currency: price_check=price_check.where(MenuItem.currency==currency)
-                    if session.scalar(price_check.limit(1)) is None: continue
-                if starts_after is not None or starts_before is not None:
-                    event_check=select(LifestyleEvent.id).where(LifestyleEvent.entity_id==entity.id)
-                    if starts_after: event_check=event_check.where(LifestyleEvent.starts_at>=starts_after)
-                    if starts_before: event_check=event_check.where(LifestyleEvent.starts_at<=starts_before)
-                    if session.scalar(event_check.limit(1)) is None: continue
-                add("entity",rid,"semantic",rank,EntityRead.model_validate(entity).model_dump(mode="json"))
-    except Exception:
-        semantic_available=False
-        logger.exception("Semantic retrieval unavailable; using keyword and structured search")
-    ordered=sorted(scores,key=lambda key:scores[key],reverse=True)[:limit]
-    return {"query":query,"semantic_available":semantic_available,"results":[
-        {"kind":kind,"id":rid,"retrieval_score":round(scores[(kind,rid)],6),
-         "retrieval_sources":sources[(kind,rid)],"record":records[(kind,rid)]} for kind,rid in ordered]}
+    filters = Filters(city, area, entity_type, min_price_minor, max_price_minor, currency, after, before)
+    return search(session, query, _normalize_entity_name(query), filters, limit, _claim_response)
 
 
 @router.get("/knowledge/claims", response_model=list[ExtractedClaimRead])
@@ -510,7 +390,7 @@ def update_entity(entity_id: str, payload: EntityUpdate, session: Session = Depe
             })
         entity.normalized_name = normalized
     for key, value in changes.items():
-        if key != "canonical_name" and value is not None:
+        if value is not None:
             setattr(entity, key, value)
     entity.updated_at = datetime.now(timezone.utc)
     _queue_entity_index(session, entity.id)

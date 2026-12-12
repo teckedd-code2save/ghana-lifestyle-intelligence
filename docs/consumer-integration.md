@@ -8,7 +8,7 @@ The Agent Researcher is the knowledge producer. Lifestyle Agent and other approv
 
 The consumer-facing discovery interface is deliberately consolidated:
 
-- `GET /api/knowledge/search?q=...`: the single search entry point. It combines keyword retrieval, multilingual semantic retrieval, structured menu-item/event matches, and canonical entity results. Optional `city`, `area`, `entity_type`, `min_price_minor`, `max_price_minor`, `currency`, `starts_after` and `starts_before` filters constrain structured results. Each result identifies its record kind and retrieval sources.
+- `GET /api/knowledge/search?q=...`: the single search entry point. It combines keyword retrieval, multilingual semantic retrieval, structured menu-item/event matches, and canonical entity results. Optional `city`, `area`, `entity_type`, `min_price_minor`, `max_price_minor`, `currency`, `starts_after` and `starts_before` filters constrain structured results. Each result identifies its record kind and retrieval sources. City and area use their own fields. A geographic or type constraint requires a matching active link for claim results. Price and date filters exclude free-text claims. Dated searches exclude menus and require a matching event within the inclusive range. A venue budget match means at least one qualifying price, not that every offering fits the budget.
 - `GET /api/knowledge/coverage`: live inventory and coverage metrics, including entity types, location coverage, catalogue/pricing coverage, evidence review state, geography and indexing queue health.
 - `GET /api/entities/{id}/graph`: retrieve one entity with relationships, menus/items/variants, contacts, booking capabilities and events.
 
@@ -38,7 +38,7 @@ Research administration tools such as creating goals or starting refreshes must 
 
 ## Response trust metadata
 
-Where relevant, consumer responses include:
+Target fields for the future versioned adapter include the following. Current responses vary by kind.
 
 - canonical ID and revision
 - source references and observed timestamps
