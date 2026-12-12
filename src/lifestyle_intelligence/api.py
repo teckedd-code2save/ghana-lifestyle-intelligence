@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import String, cast, or_, select
@@ -7,6 +8,8 @@ from sqlalchemy.orm import Session, joinedload
 from lifestyle_intelligence.db import get_session
 from lifestyle_intelligence.models import (
     ExtractedClaim,
+    KnowledgeIndexJob,
+    KnowledgeIndexOperation,
     GoalStatus,
     ResearchFinding,
     ResearchGoal,
@@ -28,6 +31,7 @@ from lifestyle_intelligence.schemas import (
 )
 
 router = APIRouter(prefix="/api")
+logger = logging.getLogger(__name__)
 
 
 @router.get("/goals", response_model=list[GoalRead])
@@ -163,6 +167,12 @@ def review_claim(
     claim.review_status = ReviewStatus(payload.status)
     claim.review_note = payload.note
     claim.reviewed_at = datetime.now(timezone.utc)
+    operation = (
+        KnowledgeIndexOperation.upsert
+        if claim.review_status == ReviewStatus.approved
+        else KnowledgeIndexOperation.delete
+    )
+    session.add(KnowledgeIndexJob(claim_id=claim.id, operation=operation))
     session.commit()
     session.refresh(claim)
     return _claim_response(claim)
@@ -206,3 +216,34 @@ def list_approved_knowledge(
         .offset(offset)
     ).all()
     return [_claim_response(claim) for claim in claims]
+
+
+@router.get("/knowledge/semantic-search", response_model=list[ExtractedClaimRead])
+def semantic_search_approved_knowledge(
+    q: str = Query(min_length=2, max_length=500),
+    limit: int = Query(default=20, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    """Search approved claims by meaning; PostgreSQL supplies the returned records."""
+    from lifestyle_intelligence.semantic import build_semantic_service
+
+    try:
+        claim_ids = build_semantic_service().search_ids(q, limit)
+    except Exception as exc:
+        logger.exception("Semantic knowledge search is unavailable")
+        raise HTTPException(
+            status_code=503,
+            detail="Semantic search is unavailable. Check the embedding model and Milvus service.",
+        ) from exc
+    if not claim_ids:
+        return []
+    claims = session.scalars(
+        select(ExtractedClaim)
+        .options(joinedload(ExtractedClaim.observation))
+        .where(
+            ExtractedClaim.id.in_(claim_ids),
+            ExtractedClaim.review_status == ReviewStatus.approved,
+        )
+    ).all()
+    by_id = {claim.id: claim for claim in claims}
+    return [_claim_response(by_id[claim_id]) for claim_id in claim_ids if claim_id in by_id]
