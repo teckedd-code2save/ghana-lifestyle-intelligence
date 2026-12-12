@@ -22,6 +22,7 @@ services:
       APP_NAME: Ghana Lifestyle Intelligence
       ENVIRONMENT: ${ENVIRONMENT:-development}
       DATABASE_URL: postgresql+psycopg://lifestyle:${POSTGRES_PASSWORD:-local-development-only}@postgres:5432/lifestyle
+      MILVUS_URI: http://milvus:19530
     ports:
       - "${APP_PORT:-8000}:8000"
     depends_on:
@@ -43,6 +44,7 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://lifestyle:${POSTGRES_PASSWORD:-local-development-only}@postgres:5432/lifestyle
       RESEARCH_POLL_SECONDS: ${RESEARCH_POLL_SECONDS:-3}
+      MILVUS_URI: http://milvus:19530
     depends_on:
       postgres:
         condition: service_healthy
