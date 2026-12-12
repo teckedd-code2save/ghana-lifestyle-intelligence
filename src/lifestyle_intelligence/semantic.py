@@ -1,7 +1,8 @@
-"""Semantic indexing and retrieval over approved canonical knowledge claims.
+"""Semantic indexing and retrieval over approved claims and active entities.
 
-PostgreSQL remains authoritative. Milvus stores only claim IDs and vectors; every
-search hit is hydrated from PostgreSQL and filtered against current review status.
+PostgreSQL remains authoritative. Milvus stores record IDs and vectors as a
+rebuildable projection; search hits are hydrated and validated against current
+canonical PostgreSQL state before they are returned.
 """
 from __future__ import annotations
 
@@ -20,8 +21,8 @@ class EmbeddingProvider(Protocol):
 
 
 class VectorIndex(Protocol):
-    def upsert(self, claim_id: str, vector: list[float]) -> None: ...
-    def delete(self, claim_id: str) -> None: ...
+    def upsert(self, record_id: str, vector: list[float]) -> None: ...
+    def delete(self, record_id: str) -> None: ...
     def search(self, vector: list[float], limit: int) -> list[str]: ...
 
 
@@ -59,7 +60,7 @@ class MilvusVectorIndex:
                 metric_type="COSINE",
             )
 
-    def upsert(self, claim_id: str, vector: list[float]) -> None:
+    def upsert(self, record_id: str, vector: list[float]) -> None:
         if len(vector) != self.dimension:
             raise ValueError(
                 f"Embedding dimension {len(vector)} does not match configured "
@@ -67,13 +68,13 @@ class MilvusVectorIndex:
             )
         self.client.upsert(
             collection_name=self.collection,
-            data=[{"claim_id": claim_id, "embedding": vector}],
+            data=[{"claim_id": record_id, "embedding": vector}],
         )
 
-    def delete(self, claim_id: str) -> None:
+    def delete(self, record_id: str) -> None:
         self.client.delete(
             collection_name=self.collection,
-            ids=[claim_id],
+            ids=[record_id],
         )
 
     def search(self, vector: list[float], limit: int) -> list[str]:
@@ -142,6 +143,7 @@ class SemanticKnowledgeService:
         self.index.delete(f"entity:{entity_id}")
 
     def search_ids(self, query: str, limit: int = 20) -> list[str]:
+        """Return mixed claim IDs and entity:<id> IDs in vector relevance order."""
         normalized = query.strip()
         if len(normalized) < 2:
             raise ValueError("Semantic query must contain at least 2 characters")
