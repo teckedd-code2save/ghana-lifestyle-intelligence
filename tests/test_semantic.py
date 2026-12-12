@@ -60,3 +60,42 @@ def test_semantic_service_indexes_only_approved_claims_and_searches_ids():
     service.index_claim(claim)
     assert "claim-123" not in index.vectors
     assert index.deleted == ["claim-123"]
+
+
+def test_semantic_search_hydrates_only_currently_approved_claims(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    import lifestyle_intelligence.semantic as semantic_module
+    from lifestyle_intelligence.main import app
+
+    created_ids = []
+    with TestClient(app) as client:
+        for label in ("Approved seafood venue", "Unreviewed seafood venue"):
+            observation = client.post(
+                "/api/observations",
+                json={"source_url": f"https://example.org/{label.lower().replace(' ', '-')}",
+                      "title": label, "excerpt": label},
+            ).json()
+            claim = client.post(
+                f"/api/observations/{observation['id']}/claims",
+                json={"subject": label, "claim_type": "venue",
+                      "value": {"description": "seafood and local dishes"}},
+            ).json()
+            created_ids.append(claim["id"])
+        approved = client.patch(
+            f"/api/claims/{created_ids[0]}/review",
+            json={"status": "approved"},
+        )
+        assert approved.status_code == 200
+
+        class FakeService:
+            def search_ids(self, query, limit):
+                return created_ids
+
+        monkeypatch.setattr(semantic_module, "build_semantic_service", lambda: FakeService())
+        response = client.get(
+            "/api/knowledge/semantic-search",
+            params={"q": "places for seafood"},
+        )
+        assert response.status_code == 200
+        assert [item["id"] for item in response.json()] == [created_ids[0]]
