@@ -1017,6 +1017,9 @@ def source_freshness(observation_id: str, session: Session = Depends(get_session
     items = session.scalars(select(MenuItem).where(
         MenuItem.source_observation_id == observation_id
     )).all()
+    variants = session.scalars(select(MenuItemVariant).where(
+        MenuItemVariant.source_observation_id == observation_id
+    )).all()
     contacts = session.scalars(select(ContactPoint).where(
         ContactPoint.source_observation_id == observation_id
     )).all()
@@ -1033,6 +1036,9 @@ def source_freshness(observation_id: str, session: Session = Depends(get_session
         "menus": [{"id": item.id, "title": item.title, "status": item.status} for item in menus],
         "menu_items": [{"id": item.id, "name": item.name, "observed_at": item.observed_at}
                        for item in items],
+        "menu_item_variants": [{"id": item.id, "name": item.name, "price_minor": item.price_minor,
+                                "currency": item.currency, "observed_at": item.observed_at}
+                               for item in variants],
         "contacts": [{"id": item.id, "channel": item.channel, "status": item.status}
                      for item in contacts],
         "booking_capabilities": [{"id": item.id, "channel": item.channel,
