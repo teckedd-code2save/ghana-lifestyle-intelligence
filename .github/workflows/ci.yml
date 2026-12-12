@@ -60,3 +60,17 @@ jobs:
           trap 'kill "$pid"' EXIT
           curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:18080/health
           VALIDATION_BROWSER="$(command -v google-chrome)" python ../validation/workspace.py --edge
+  query-container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/Dockerfile -t ghana-query .
+      - name: Verify cold boot, live semantic lookup and route protection
+        run: |
+          docker run --rm -d --name ghana-query -p 127.0.0.1:17860:7860 ghana-query
+          trap 'docker logs ghana-query; docker stop ghana-query' EXIT
+          curl -fsS --retry 45 --retry-delay 2 --retry-connrefused http://127.0.0.1:17860/health
+          python validation/check_inventory.py http://127.0.0.1:17860
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:17860/api/claims)" = 404
+          test "$(curl -s -X POST -o /dev/null -w '%{http_code}' http://127.0.0.1:17860/api/entities)" = 404

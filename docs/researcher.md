@@ -31,7 +31,7 @@ Distinguish discovered, inspected, preparable, submitted and confirmed. Never cl
 
 ## Current live execution path
 
-The live-research branch uses a separate worker process and a PostgreSQL-backed run queue. The API enqueues work; the worker claims queued runs with row locking and `SKIP LOCKED`, then invokes the provider adapter. The default adapter uses DuckDuckGo's HTML results and attempts to inspect each public result page. It has no paid API-key requirement.
+The full Compose service uses a separate worker process and a PostgreSQL-backed run queue. The API enqueues work; the worker claims queued runs with row locking and `SKIP LOCKED`, then invokes the provider adapter. The default adapter uses DuckDuckGo's HTML results and attempts to inspect each public result page. It has no paid API-key requirement.
 
 Each inspected result is persisted as a research finding, source observation and extracted claim. Claims enter `needs_review`; only approved claims are returned by the approved knowledge feed. Search snippets are lower-confidence evidence than successfully inspected pages. A failed or blocked page is not silently represented as inspected.
 
@@ -54,7 +54,7 @@ Run the research-only stack with `docker compose up --build -d`. To enable seman
 
 - The first live adapter uses one free search provider. Search engine throttling, bot checks, network restrictions and site terms can limit coverage.
 - Extraction captures page text and candidate emails, Ghanaian phone numbers, listed-price strings with nearby context, menu-page signals, booking links and mentioned booking channels. These are heuristic candidates, not normalized catalogue entries or verified booking capabilities.
-- Research extraction still creates reviewable claims rather than automatically creating or merging canonical entities. Human curation uses the entity and graph APIs; automated extraction-to-catalogue mapping and menu OCR/media processing remain outstanding.
+- Research extraction still creates reviewable claims rather than automatically creating or merging canonical entities. Human curation uses the entity and graph APIs; the local importer handles OCR, while automatic catalogue mapping remains outstanding.
 - The worker queue is durable in PostgreSQL, but lease expiry, retry policy, dead-letter handling and scheduler-driven refresh are not implemented yet.
 - No booking is submitted. Discovered links are not represented as confirmed reservations.
 
@@ -63,6 +63,6 @@ Run the research-only stack with `docker compose up --build -d`. To enable seman
 1. Add structured extraction for venue identity, menus, prices, contact details, media and booking channels.
 2. Add automated claim-to-entity resolution and structured extraction into menu, contact, booking and event records.
 3. Add field-level freshness, worker leases, run cancellation and scheduler refresh.
-5. Add robust booking capability inspection and form-field extraction.
-6. Add index-health reporting and relevance evaluation against a Ghana-focused query set.
-7. Add MCP adapters over the approved knowledge service.
+4. Add robust booking capability inspection and form-field extraction.
+5. Run the paired evaluator on a reviewed Ghana-focused query set.
+6. Add MCP adapters over the approved knowledge service.

@@ -1,13 +1,15 @@
-"""Run only against the disposable standalone validation project."""
+"""Read-only checks for a fresh, unmodified seed. Optional argument sets the base URL."""
 
 import json
+import sys
 from time import monotonic, sleep
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
 
 def read(path, **params):
-    url = "http://127.0.0.1:18080/api/knowledge/" + path + "?" + urlencode(params)
+    base = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "http://127.0.0.1:18080"
+    url = base + "/api/knowledge/" + path + "?" + urlencode(params)
     with urlopen(url, timeout=90) as response:
         return json.load(response)
 
