@@ -257,91 +257,27 @@ def review_claim(
 
 
 
-@router.get("/knowledge/search")
-def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
-    city: str | None = Query(default=None, max_length=100),
-    area: str | None = Query(default=None, max_length=100),
-    entity_type: str | None = Query(default=None, max_length=40),
+@router.get("/knowledge/search", response_model=list[ExtractedClaimRead])
+def search_approved_knowledge(
+    q: str = Query(min_length=2, max_length=160),
     limit: int = Query(default=20, ge=1, le=100),
-    session: Session = Depends(get_session)):
-    """One consumer search across approved evidence and canonical lifestyle knowledge."""
-    query=q.strip()
-    if len(query)<2: raise HTTPException(status_code=422, detail="Query must contain at least 2 non-space characters")
-    term=f"%{query}%"; scores={}; sources={}; records={}
-    def add(kind, record_id, source, rank, record):
-        key=(kind,record_id); scores[key]=scores.get(key,0.0)+1.0/(60+rank)
-        sources.setdefault(key,[])
-        if source not in sources[key]: sources[key].append(source)
-        records[key]=record
-    claims=session.scalars(select(ExtractedClaim).options(joinedload(ExtractedClaim.observation)).where(
-        ExtractedClaim.review_status==ReviewStatus.approved,
-        or_(ExtractedClaim.subject.ilike(term),cast(ExtractedClaim.value,String).ilike(term))
-    ).order_by(ExtractedClaim.created_at.desc()).limit(limit*3)).all()
-    for rank,claim in enumerate(claims,1): add("claim",claim.id,"keyword",rank,_claim_response(claim))
-    normalized=_normalize_entity_name(query)
-    stmt=select(KnowledgeEntity).where(KnowledgeEntity.status=="active")
-    if entity_type: stmt=stmt.where(KnowledgeEntity.entity_type==entity_type)
-    if city: stmt=stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{city}%"))
-    if area: stmt=stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{area}%"))
-    aliases=select(EntityAlias.entity_id).where(EntityAlias.normalized_alias.ilike(f"%{normalized}%"))
-    stmt=stmt.where(or_(KnowledgeEntity.normalized_name.ilike(f"%{normalized}%"),
-        KnowledgeEntity.id.in_(aliases),KnowledgeEntity.canonical_name.ilike(term),
-        KnowledgeEntity.description.ilike(term),cast(KnowledgeEntity.attributes,String).ilike(term)))
-    entities=session.scalars(stmt.order_by(KnowledgeEntity.canonical_name).limit(limit*3)).all()
-    for rank,entity in enumerate(entities,1):
-        add("entity",entity.id,"keyword",rank,EntityRead.model_validate(entity).model_dump(mode="json"))
-    item_stmt=select(MenuItem,Menu,KnowledgeEntity).join(Menu,MenuItem.menu_id==Menu.id).join(
-        KnowledgeEntity,Menu.entity_id==KnowledgeEntity.id).where(KnowledgeEntity.status=="active",
-        or_(MenuItem.name.ilike(term),MenuItem.description.ilike(term),func.coalesce(MenuItem.category,"").ilike(term)))
-    if city: item_stmt=item_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{city}%"))
-    if area: item_stmt=item_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{area}%"))
-    if entity_type: item_stmt=item_stmt.where(KnowledgeEntity.entity_type==entity_type)
-    for rank,(item,menu,entity) in enumerate(session.execute(item_stmt.limit(limit*2)).all(),1):
-        add("menu_item",item.id,"structured",rank,{"id":item.id,"name":item.name,"description":item.description,
-            "category":item.category,"price_minor":item.price_minor,"currency":item.currency,
-            "availability":item.availability,"menu":{"id":menu.id,"title":menu.title,"status":menu.status},
-            "entity":EntityRead.model_validate(entity).model_dump(mode="json"),"observed_at":item.observed_at.isoformat()})
-    event_stmt=select(LifestyleEvent,KnowledgeEntity).join(KnowledgeEntity,LifestyleEvent.entity_id==KnowledgeEntity.id).where(
-        KnowledgeEntity.status=="active",or_(LifestyleEvent.title.ilike(term),LifestyleEvent.description.ilike(term)))
-    if city: event_stmt=event_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{city}%"))
-    if area: event_stmt=event_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{area}%"))
-    if entity_type: event_stmt=event_stmt.where(KnowledgeEntity.entity_type==entity_type)
-    for rank,(event,entity) in enumerate(session.execute(event_stmt.limit(limit*2)).all(),1):
-        add("event",event.id,"structured",rank,{"id":event.id,"title":event.title,"description":event.description,
-            "starts_at":event.starts_at.isoformat() if event.starts_at else None,
-            "ends_at":event.ends_at.isoformat() if event.ends_at else None,"price_minor":event.price_minor,
-            "currency":event.currency,"status":event.status,"entity":EntityRead.model_validate(entity).model_dump(mode="json"),
-            "venue_entity_id":event.venue_entity_id,"source_observation_id":event.source_observation_id})
-    semantic_available=True
-    try:
-        from lifestyle_intelligence.semantic import build_semantic_service
-        vector_ids=build_semantic_service().search_ids(query,limit*5)
-        claim_ids=[x for x in vector_ids if not x.startswith("entity:")]
-        entity_ids=[x.removeprefix("entity:") for x in vector_ids if x.startswith("entity:")]
-        if claim_ids:
-            found=session.scalars(select(ExtractedClaim).options(joinedload(ExtractedClaim.observation)).where(
-                ExtractedClaim.id.in_(claim_ids),ExtractedClaim.review_status==ReviewStatus.approved)).all()
-            by_id={x.id:x for x in found}
-            for rank,rid in enumerate(claim_ids,1):
-                if rid in by_id: add("claim",rid,"semantic",rank,_claim_response(by_id[rid]))
-        if entity_ids:
-            found=session.scalars(select(KnowledgeEntity).where(KnowledgeEntity.id.in_(entity_ids),
-                KnowledgeEntity.status=="active")).all(); by_id={x.id:x for x in found}
-            for rank,rid in enumerate(entity_ids,1):
-                entity=by_id.get(rid)
-                if entity is None or (entity_type and entity.entity_type!=entity_type): continue
-                loc=str(entity.location or {}).casefold()
-                if city and city.casefold() not in loc: continue
-                if area and area.casefold() not in loc: continue
-                add("entity",rid,"semantic",rank,EntityRead.model_validate(entity).model_dump(mode="json"))
-    except Exception:
-        semantic_available=False
-        logger.exception("Semantic retrieval unavailable; using keyword and structured search")
-    ordered=sorted(scores,key=lambda key:scores[key],reverse=True)[:limit]
-    return {"query":query,"semantic_available":semantic_available,"results":[
-        {"kind":kind,"id":rid,"retrieval_score":round(scores[(kind,rid)],6),
-         "retrieval_sources":sources[(kind,rid)],"record":records[(kind,rid)]} for kind,rid in ordered]}
-
+    session: Session = Depends(get_session),
+):
+    term = f"%{q.strip()}%"
+    claims = session.scalars(
+        select(ExtractedClaim)
+        .options(joinedload(ExtractedClaim.observation))
+        .where(
+            ExtractedClaim.review_status == ReviewStatus.approved,
+            or_(
+                ExtractedClaim.subject.ilike(term),
+                cast(ExtractedClaim.value, String).ilike(term),
+            ),
+        )
+        .order_by(ExtractedClaim.created_at.desc())
+        .limit(limit)
+    ).all()
+    return [_claim_response(claim) for claim in claims]
 
 @router.get("/knowledge/claims", response_model=list[ExtractedClaimRead])
 def list_approved_knowledge(
@@ -358,6 +294,44 @@ def list_approved_knowledge(
         .offset(offset)
     ).all()
     return [_claim_response(claim) for claim in claims]
+
+
+@router.get("/knowledge/semantic-search", response_model=list[ExtractedClaimRead])
+def semantic_search_approved_knowledge(
+    q: str = Query(min_length=2, max_length=500),
+    limit: int = Query(default=20, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    """Search approved claims by meaning; PostgreSQL supplies the returned records."""
+    from lifestyle_intelligence.semantic import build_semantic_service
+
+    normalized_query = q.strip()
+    if len(normalized_query) < 2:
+        raise HTTPException(status_code=422, detail="Query must contain at least 2 non-space characters")
+    try:
+        claim_ids = [
+            item for item in build_semantic_service().search_ids(normalized_query, limit * 3)
+            if not item.startswith("entity:")
+        ][:limit]
+    except Exception as exc:
+        logger.exception("Semantic knowledge search is unavailable")
+        raise HTTPException(
+            status_code=503,
+            detail="Semantic search is unavailable. Check the embedding model and Milvus service.",
+        ) from exc
+    if not claim_ids:
+        return []
+    claims = session.scalars(
+        select(ExtractedClaim)
+        .options(joinedload(ExtractedClaim.observation))
+        .where(
+            ExtractedClaim.id.in_(claim_ids),
+            ExtractedClaim.review_status == ReviewStatus.approved,
+        )
+    ).all()
+    by_id = {claim.id: claim for claim in claims}
+    return [_claim_response(by_id[claim_id]) for claim_id in claim_ids if claim_id in by_id]
+
 
 
 def _normalize_entity_name(value: str) -> str:
@@ -736,56 +710,109 @@ def create_event(entity_id: str, payload: EventCreate, session: Session = Depend
 
 
 
-@router.get("/knowledge/coverage")
-def knowledge_coverage(session: Session = Depends(get_session)):
-    """Live inventory and coverage metrics derived from canonical PostgreSQL records."""
-    entities=session.scalars(select(KnowledgeEntity).where(KnowledgeEntity.status=="active")).all()
-    ids={x.id for x in entities}; total=len(ids); types={}; cities={}; areas={}
-    for entity in entities:
-        types[entity.entity_type]=types.get(entity.entity_type,0)+1
-        loc=entity.location if isinstance(entity.location,dict) else {}
-        city=str(loc.get("city") or "").strip(); area=str(loc.get("area") or "").strip()
-        if city: cities[city]=cities.get(city,0)+1
-        if area: areas[area]=areas.get(area,0)+1
-    def count(model,*conditions):
-        stmt=select(func.count()).select_from(model)
-        if conditions: stmt=stmt.where(*conditions)
-        return int(session.scalar(stmt) or 0)
-    review_rows=session.execute(select(ExtractedClaim.review_status,func.count()).group_by(ExtractedClaim.review_status)).all()
-    review={s.value:int(n) for s,n in review_rows}
-    index_rows=session.execute(select(KnowledgeIndexJob.status,func.count()).group_by(KnowledgeIndexJob.status)).all()
-    indexing={s.value:int(n) for s,n in index_rows}
-    def linked_ids(stmt): return set(session.scalars(stmt).all()) & ids
-    menu_ids=linked_ids(select(Menu.entity_id).distinct())
-    contact_ids=linked_ids(select(ContactPoint.entity_id).distinct())
-    booking_ids=linked_ids(select(BookingCapability.entity_id).distinct())
-    event_ids=linked_ids(select(LifestyleEvent.entity_id).distinct())
-    evidence_ids=linked_ids(select(EntityClaimLink.entity_id).join(ExtractedClaim).where(
-        ExtractedClaim.review_status==ReviewStatus.approved).distinct())
-    located=sum(1 for x in entities if isinstance(x.location,dict) and any(str(x.location.get(k) or "").strip() for k in ("city","area","country")))
-    described=sum(1 for x in entities if bool((x.description or "").strip()))
-    items=count(MenuItem); priced=count(MenuItem,MenuItem.price_minor.is_not(None))
-    def metric(label,value): return {"label":label,"count":value,"percent":round(value/total*100,1) if total else 0.0}
-    return {"generated_at":datetime.now(timezone.utc).isoformat(),
-        "totals":{"active_entities":total,"sources":count(SourceObservation),"claims":count(ExtractedClaim),
-            "approved_claims":review.get("approved",0),"menus":count(Menu),"menu_items":items,
-            "priced_menu_items":priced,"variants":count(MenuItemVariant),"contacts":count(ContactPoint),
-            "booking_capabilities":count(BookingCapability),"events":count(LifestyleEvent),
-            "relationships":count(KnowledgeRelationship)},
-        "entity_types":[{"type":k,"count":v} for k,v in sorted(types.items(),key=lambda p:p[1],reverse=True)],
-        "entity_coverage":[metric("Has location",located),metric("Has description",described),
-            metric("Has menu",len(menu_ids)),metric("Has contact",len(contact_ids)),
-            metric("Has booking option",len(booking_ids)),metric("Has event",len(event_ids)),
-            metric("Has approved evidence",len(evidence_ids))],
-        "catalogue_coverage":{"menu_items_with_price":priced,"menu_items_without_price":max(0,items-priced),
-            "price_coverage_percent":round(priced/items*100,1) if items else 0.0},
-        "review_pipeline":{"needs_review":review.get("needs_review",0),"approved":review.get("approved",0),
-            "rejected":review.get("rejected",0)},
-        "indexing":{k:indexing.get(k,0) for k in ("queued","running","completed","failed")},
-        "geography":{"cities":len(cities),"areas":len(areas),
-            "top_cities":[{"name":k,"entities":v} for k,v in sorted(cities.items(),key=lambda p:p[1],reverse=True)[:10]],
-            "top_areas":[{"name":k,"entities":v} for k,v in sorted(areas.items(),key=lambda p:p[1],reverse=True)[:12]]}}
+@router.get("/knowledge/semantic-entities", response_model=list[EntityRead])
+def semantic_entity_search(
+    q: str = Query(min_length=2, max_length=500),
+    limit: int = Query(default=20, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    """Retrieve canonical venues, branches, events and other entities by meaning."""
+    from lifestyle_intelligence.semantic import build_semantic_service
 
+    normalized_query = q.strip()
+    if len(normalized_query) < 2:
+        raise HTTPException(status_code=422, detail="Query must contain at least 2 non-space characters")
+    try:
+        vector_ids = build_semantic_service().search_ids(normalized_query, limit * 3)
+    except Exception as exc:
+        logger.exception("Semantic entity search is unavailable")
+        raise HTTPException(status_code=503, detail="Semantic search is unavailable") from exc
+    entity_ids = [item.removeprefix("entity:") for item in vector_ids if item.startswith("entity:")]
+    if not entity_ids:
+        return []
+    entities = session.scalars(
+        select(KnowledgeEntity).where(
+            KnowledgeEntity.id.in_(entity_ids),
+            KnowledgeEntity.status == "active",
+        )
+    ).all()
+    by_id = {entity.id: entity for entity in entities}
+    return [by_id[item] for item in entity_ids if item in by_id][:limit]
+
+
+@router.get("/knowledge/hybrid-search")
+def hybrid_knowledge_search(
+    q: str = Query(min_length=2, max_length=500),
+    limit: int = Query(default=20, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    """Combine lexical and semantic rankings using reciprocal-rank fusion."""
+    normalized_query = q.strip()
+    if len(normalized_query) < 2:
+        raise HTTPException(status_code=422, detail="Query must contain at least 2 non-space characters")
+    term = f"%{normalized_query}%"
+    lexical = session.scalars(
+        select(ExtractedClaim)
+        .options(joinedload(ExtractedClaim.observation))
+        .where(
+            ExtractedClaim.review_status == ReviewStatus.approved,
+            or_(
+                ExtractedClaim.subject.ilike(term),
+                cast(ExtractedClaim.value, String).ilike(term),
+            ),
+        )
+        .order_by(ExtractedClaim.created_at.desc())
+        .limit(limit * 3)
+    ).all()
+    lexical_ids = [claim.id for claim in lexical]
+    semantic_ids: list[str] = []
+    semantic_available = True
+    try:
+        from lifestyle_intelligence.semantic import build_semantic_service
+        semantic_ids = [
+            item for item in build_semantic_service().search_ids(normalized_query, limit * 3)
+            if not item.startswith("entity:")
+        ]
+    except Exception:
+        semantic_available = False
+        logger.exception("Semantic leg of hybrid search is unavailable; using keyword results")
+    all_ids = list(dict.fromkeys(lexical_ids + semantic_ids))
+    if not all_ids:
+        return {"query": normalized_query, "semantic_available": semantic_available, "results": []}
+    current_claims = session.scalars(
+        select(ExtractedClaim)
+        .options(joinedload(ExtractedClaim.observation))
+        .where(
+            ExtractedClaim.id.in_(all_ids),
+            ExtractedClaim.review_status == ReviewStatus.approved,
+        )
+    ).all()
+    by_id = {claim.id: claim for claim in current_claims}
+    scores: dict[str, float] = {}
+    sources: dict[str, list[str]] = {}
+    for rank, claim_id in enumerate(lexical_ids, start=1):
+        scores[claim_id] = scores.get(claim_id, 0.0) + 1.0 / (60 + rank)
+        sources.setdefault(claim_id, []).append("keyword")
+    for rank, claim_id in enumerate(semantic_ids, start=1):
+        scores[claim_id] = scores.get(claim_id, 0.0) + 1.0 / (60 + rank)
+        sources.setdefault(claim_id, []).append("semantic")
+    ordered = sorted(
+        (claim_id for claim_id in scores if claim_id in by_id),
+        key=lambda claim_id: scores[claim_id],
+        reverse=True,
+    )[:limit]
+    return {
+        "query": normalized_query,
+        "semantic_available": semantic_available,
+        "results": [
+            {
+                **_claim_response(by_id[claim_id]),
+                "retrieval_score": scores[claim_id],
+                "retrieval_sources": sources[claim_id],
+            }
+            for claim_id in ordered
+        ],
+    }
 
 @router.get("/knowledge/index-status")
 def semantic_index_status(session: Session = Depends(get_session)):
@@ -961,6 +988,125 @@ def merge_entities(source_id: str, target_id: str, session: Session = Depends(ge
 
 
 
+
+
+@router.get("/knowledge/places")
+def search_places(
+    q: str | None = Query(default=None, max_length=160),
+    entity_type: str | None = None,
+    city: str | None = Query(default=None, max_length=100),
+    area: str | None = Query(default=None, max_length=100),
+    min_price_minor: int | None = Query(default=None, ge=0),
+    max_price_minor: int | None = Query(default=None, ge=0),
+    currency: str = Query(default="GHS", min_length=3, max_length=3),
+    limit: int = Query(default=30, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    """Structured venue discovery with location and listed-menu-price filters."""
+    if min_price_minor is not None and max_price_minor is not None and min_price_minor > max_price_minor:
+        raise HTTPException(status_code=422, detail="Minimum price cannot exceed maximum price")
+    statement = select(KnowledgeEntity).where(
+        KnowledgeEntity.status == "active",
+        KnowledgeEntity.entity_type.in_([entity_type] if entity_type else ["venue", "branch"]),
+    )
+    if q and q.strip():
+        term = f"%{_normalize_entity_name(q)}%"
+        alias_ids = select(EntityAlias.entity_id).where(
+            EntityAlias.normalized_alias.ilike(term)
+        )
+        statement = statement.where(or_(
+            KnowledgeEntity.normalized_name.ilike(term),
+            KnowledgeEntity.id.in_(alias_ids),
+            KnowledgeEntity.description.ilike(f"%{q.strip()}%"),
+            cast(KnowledgeEntity.attributes, String).ilike(f"%{q.strip()}%"),
+        ))
+    if city:
+        statement = statement.where(cast(KnowledgeEntity.location, String).ilike(f"%{city}%"))
+    if area:
+        statement = statement.where(cast(KnowledgeEntity.location, String).ilike(f"%{area}%"))
+    entities = session.scalars(statement.order_by(KnowledgeEntity.canonical_name).limit(limit * 3)).all()
+    if min_price_minor is None and max_price_minor is None:
+        return [
+            {"entity": EntityRead.model_validate(entity).model_dump(mode="json"),
+             "listed_menu_items": []}
+            for entity in entities[:limit]
+        ]
+    entity_ids = [entity.id for entity in entities]
+    if not entity_ids:
+        return []
+    rows = session.execute(
+        select(Menu.entity_id, Menu.title, Menu.status, MenuItem)
+        .join(MenuItem, MenuItem.menu_id == Menu.id)
+        .where(
+            Menu.entity_id.in_(entity_ids),
+            MenuItem.currency == currency,
+            MenuItem.price_minor.is_not(None),
+            MenuItem.price_minor >= (min_price_minor if min_price_minor is not None else 0),
+            MenuItem.price_minor <= (max_price_minor if max_price_minor is not None else 2_147_483_647),
+        )
+    ).all()
+    by_entity: dict[str, list[dict]] = {}
+    for entity_id, menu_title, menu_status, item in rows:
+        by_entity.setdefault(entity_id, []).append({
+            "menu_title": menu_title,
+            "menu_status": menu_status,
+            "name": item.name,
+            "price_minor": item.price_minor,
+            "currency": item.currency,
+            "availability": item.availability,
+            "observed_at": item.observed_at.isoformat(),
+            "source_observation_id": item.source_observation_id,
+        })
+    return [
+        {"entity": EntityRead.model_validate(entity).model_dump(mode="json"),
+         "listed_menu_items": by_entity[entity.id]}
+        for entity in entities if entity.id in by_entity
+    ][:limit]
+
+
+@router.get("/knowledge/events")
+def search_events(
+    city: str | None = Query(default=None, max_length=100),
+    area: str | None = Query(default=None, max_length=100),
+    starts_after: datetime | None = None,
+    starts_before: datetime | None = None,
+    limit: int = Query(default=30, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    venue_entity = aliased(KnowledgeEntity)
+    statement = (
+        select(LifestyleEvent, KnowledgeEntity, venue_entity)
+        .join(KnowledgeEntity, LifestyleEvent.entity_id == KnowledgeEntity.id)
+        .outerjoin(venue_entity, LifestyleEvent.venue_entity_id == venue_entity.id)
+        .where(KnowledgeEntity.status == "active")
+    )
+    if starts_after:
+        statement = statement.where(LifestyleEvent.starts_at >= starts_after)
+    if starts_before:
+        statement = statement.where(LifestyleEvent.starts_at <= starts_before)
+    if city:
+        statement = statement.where(func.coalesce(cast(venue_entity.location, String), cast(KnowledgeEntity.location, String)).ilike(f"%{city}%"))
+    if area:
+        statement = statement.where(func.coalesce(cast(venue_entity.location, String), cast(KnowledgeEntity.location, String)).ilike(f"%{area}%"))
+    rows = session.execute(statement.order_by(LifestyleEvent.starts_at).limit(limit)).all()
+    return [
+        {
+            "id": event.id,
+            "title": event.title,
+            "description": event.description,
+            "starts_at": event.starts_at,
+            "ends_at": event.ends_at,
+            "entity": EntityRead.model_validate(entity).model_dump(mode="json"),
+            "venue": EntityRead.model_validate(venue).model_dump(mode="json") if venue else None,
+            "venue_entity_id": event.venue_entity_id,
+            "price_minor": event.price_minor,
+            "currency": event.currency,
+            "status": event.status,
+            "observed_at": event.observed_at,
+            "source_observation_id": event.source_observation_id,
+        }
+        for event, entity, venue in rows
+    ]
 
 
 @router.get("/sources/{observation_id}/freshness")

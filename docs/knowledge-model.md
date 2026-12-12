@@ -43,13 +43,9 @@ FastEmbed generates 384-dimensional multilingual sentence-transformers/paraphras
 
 Index updates are queued transactionally with review/entity changes. The worker claims one job with FOR UPDATE SKIP LOCKED. It retries up to five times, then records a failed job for explicit retry. If the worker crashes during processing, the open transaction rolls back and the job remains queued.
 
-- /api/knowledge/semantic-search: approved claim search.
-- /api/knowledge/semantic-entities: active canonical entity search.
-- /api/knowledge/hybrid-search: reciprocal-rank fusion of keyword and semantic claim results.
-- /api/knowledge/places: structured place search with location and listed menu price filters.
-- /api/knowledge/events: scheduled event search.
-- /api/knowledge/index-status: queue health.
-- /api/knowledge/index-jobs/{job_id}/retry: retry a failed index job.
+- /api/knowledge/search: the single consumer search entry point, combining keyword, semantic, entity, menu-item and event retrieval.
+- /api/knowledge/coverage: aggregate knowledge inventory, data coverage, geography and index queue health.
+- /api/knowledge/index-status and /api/knowledge/index-jobs/{job_id}/retry: operational indexing administration.
 
 Run python -m lifestyle_intelligence.semantic_reindex to enqueue a full idempotent backfill of approved claims and active entities.
 

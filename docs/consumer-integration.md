@@ -6,22 +6,39 @@ The Agent Researcher is the knowledge producer. Lifestyle Agent and other approv
 
 ## Implemented REST surface
 
-The consumer-facing discovery interface is deliberately consolidated:
+The current branch provides the first evidence-to-review-to-consumer flow:
 
-- `GET /api/knowledge/search?q=...`: the single search entry point. It combines keyword retrieval, multilingual semantic retrieval, structured menu-item/event matches, and canonical entity results. Optional `city`, `area`, and `entity_type` filters constrain entity-related results. Each result identifies its record kind and retrieval sources.
-- `GET /api/knowledge/coverage`: live inventory and coverage metrics, including entity types, location coverage, catalogue/pricing coverage, evidence review state, geography and indexing queue health.
-- `GET /api/entities/{id}/graph`: retrieve one entity with relationships, menus/items/variants, contacts, booking capabilities and events.
-
-Research and curation operations remain separate from consumer discovery:
-
-- `POST /api/observations` and `POST /api/observations/{id}/claims`: record source-backed findings.
-- `GET /api/claims` and `PATCH /api/claims/{id}/review`: inspect and curate extracted claims.
-- `GET /api/claims/{id}/entity-candidates` and `POST /api/entities/{id}/claims`: suggest and explicitly link evidence.
-- `GET /api/knowledge/index-status`, `GET /api/knowledge/index-jobs`, and `POST /api/knowledge/index-jobs/{id}/retry`: operational indexing administration.
-- Research-goal and run endpoints manage discovery work. They are not part of the Lifestyle Agent's search contract.
+- `POST /api/observations`: register a source observation with URL, capture metadata, content hash, excerpt and observed time.
+- `POST /api/observations/{id}/claims`: attach a structured extracted claim to that source observation.
+- `GET /api/claims`: list extracted claims, optionally filtered by review status.
+- `PATCH /api/claims/{id}/review`: approve, reject or return a claim to review.
+- `GET /api/knowledge/claims`: return approved claims for a consuming application.
+- `GET /api/knowledge/search?q=...`: keyword search across approved claim subjects and extracted values.
+- `GET /api/knowledge/semantic-search?q=...`: semantic retrieval over approved claims indexed in Milvus; results are hydrated from PostgreSQL.
+- `GET /api/knowledge/semantic-entities?q=...`: semantic retrieval over active canonical entities.
+- `GET /api/knowledge/hybrid-search?q=...`: keyword and semantic claim retrieval combined with reciprocal-rank fusion.
+- `GET /api/entities/{id}/graph`: retrieve an entity with its relationships, menus/items, contacts, booking capabilities and events.
+- `GET /api/knowledge/index-status` and `GET /api/knowledge/index-jobs`: inspect queued and failed vector-index jobs; retry failed jobs through the index-jobs API.\n- `GET /api/claims/{id}/entity-candidates`: receive human-reviewed entity match suggestions for a source-backed claim.
+- `GET /api/knowledge/places`: structured place search with location and listed-price filters.
+- `GET /api/knowledge/events`: event search with date and location filters.
+- `GET /api/sources/{id}/freshness`: inspect the observations and structured facts associated with one source.
 - `GET /docs`: interactive OpenAPI contract.
 
-PostgreSQL remains authoritative. Milvus is an internal retrieval projection and is never exposed to consumers. Search results are hydrated from current approved claims and active entities. A semantic outage degrades search to keyword and structured retrieval rather than making the entire search unavailable.
+Canonical entities now model venues, branches and other lifestyle records. Claims remain separate source-backed observations and can be linked to entities. Entity merge preserves aliases and reassigns related records; it does not delete the retired identity.
+
+Research-goal endpoints support creating goals, enqueueing runs, inspecting run state and viewing findings. A separate worker performs live public-web discovery and page inspection. Findings are persisted as source observations and reviewable claims. The workspace provides basic approve/reject controls.
+
+## Target REST resource families
+
+The stable, versioned consumer API will grow to include:
+
+- `/knowledge/search`: implemented as keyword search over approved claim subjects and values; geographic retrieval and richer structured filters remain future work.
+- `/entities/{id}`: canonical entity and branch/location details.
+- `/entities/{id}/catalogues`: menus, items, variants and listed prices with currency, source and verification dates.
+- `/entities/{id}/booking-capabilities`: actionable booking channels, entry points, required fields and inspection state.
+- `/events`: event discovery with schedule, venue and source freshness.
+- `/sources/{id}/freshness`: source and field-level observation state for authorized consumers.
+- `/contributions` and `/review`: protected submission and curation workflows.
 
 ## MCP tool surface
 
@@ -52,6 +69,6 @@ Do not collapse listed price into current price, discovered URL into working boo
 
 - Version REST and MCP contracts before external production distribution.
 - Keep stable canonical IDs across revisions and merges.
-- Treat vector search as an implementation detail. The unified search endpoint combines FastEmbed plus optional Milvus with PostgreSQL-backed keyword and structured retrieval; consumers never receive raw Milvus IDs.
+- Treat vector search as an implementation detail. Semantic search is backed by FastEmbed plus optional Milvus; consumers receive approved PostgreSQL claim records and active canonical entities, never raw Milvus IDs.
 - Return explicit unknown or stale states rather than guessing.
 - Document pagination, filtering, rate limits, errors and deprecation before external distribution.
