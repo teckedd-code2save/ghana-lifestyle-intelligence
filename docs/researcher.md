@@ -61,4 +61,5 @@ Run the research-only stack with `docker compose up --build -d`. To enable seman
 3. Add worker leases, retries, run cancellation and scheduler refresh.
 4. Add canonical entity/branch identity and normalized menu catalogues.
 5. Add robust booking capability inspection and form-field extraction.
-6. Add bulk semantic backfill/reindex, index-health reporting and relevance evaluation against a Ghana-focused query set.\n7. Add MCP adapters over the approved knowledge service.
+6. Add bulk semantic backfill/reindex, index-health reporting and relevance evaluation against a Ghana-focused query set.
+7. Add MCP adapters over the approved knowledge service.
