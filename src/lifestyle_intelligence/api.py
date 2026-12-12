@@ -170,8 +170,12 @@ def claim_entity_candidates(
     claim = session.get(ExtractedClaim, claim_id)
     if claim is None:
         raise HTTPException(status_code=404, detail="Claim not found")
+    linked_ids = session.scalars(select(EntityClaimLink.entity_id).where(
+        EntityClaimLink.claim_id == claim_id
+    )).all()
     candidates = session.scalars(select(KnowledgeEntity).where(
         KnowledgeEntity.status == "active",
+        KnowledgeEntity.id.not_in(linked_ids) if linked_ids else True,
         KnowledgeEntity.entity_type.in_(["venue", "branch", "attraction", "organizer"]),
     )).all()
     aliases = session.scalars(select(EntityAlias).where(
