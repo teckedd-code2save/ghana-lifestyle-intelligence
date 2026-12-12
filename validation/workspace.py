@@ -1,6 +1,7 @@
 """Browser check on a disposable inventory. Approves one claim in that test database."""
 
 import os
+import sys
 from playwright.sync_api import sync_playwright
 
 with sync_playwright() as pw:
@@ -42,8 +43,29 @@ with sync_playwright() as pw:
     page.click("[data-action=approved]")
     page.wait_for_function('document.querySelector("#pending").textContent==="23"')
     page.click('a[href="#research"]')
-    page.click("#topics button")
-    assert page.input_value("#goal") == "Local food"
+    if "--edge" in sys.argv:
+        page.fill('[name="name"]', "Temporary Gallery")
+        page.fill('[name="city"]', "Tema")
+        page.select_option('[name="type"]', "gallery")
+        page.fill('[name="source"]', "https://example.org/")
+        page.fill('[name="description"]', "Local textile exhibits")
+        page.click("#intake button")
+        page.wait_for_selector("#intakeStatus:not(:empty)")
+        assert "Saved" in page.inner_text("#intakeStatus")
+        page.click('a[href="#review"]')
+        page.locator("article").filter(has_text="Temporary Gallery").locator(
+            "[data-action=approved]"
+        ).click()
+        page.wait_for_function('document.querySelector("#pending").textContent==="23"')
+        page.reload()
+        page.click('a[href="#explore"]')
+        page.fill("#q", "Temporary Gallery")
+        page.press("#q", "Enter")
+        page.get_by_text("Temporary Gallery", exact=True).first.click()
+        page.wait_for_selector("#info a")
+    else:
+        page.click("#topics button")
+        assert page.input_value("#goal") == "Local food"
     print("Search, detail, review, research and coverage checks complete. Page errors:", errors)
     assert not errors
     browser.close()

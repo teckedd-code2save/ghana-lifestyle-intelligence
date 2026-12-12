@@ -34,3 +34,29 @@ jobs:
           export VALIDATION_BROWSER="$(command -v google-chrome)"
           test -x "$VALIDATION_BROWSER"
           bash validation/standalone.sh
+  hosted-workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,validation]" playwright
+      - name: Export the Milvus index and test the worker
+        run: |
+          python edge/export.py
+          cd edge
+          node build.mjs
+          node test.mjs
+      - name: Exercise the hosted UI against a disposable database
+        run: |
+          cd edge
+          PORT=18080 node preview.mjs &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:18080/health
+          VALIDATION_BROWSER="$(command -v google-chrome)" python ../validation/workspace.py --edge
