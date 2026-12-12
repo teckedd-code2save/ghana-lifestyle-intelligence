@@ -146,7 +146,7 @@ def test_worker_processes_entity_index_job_with_approved_claims_and_aliases(monk
     from lifestyle_intelligence.models import (
         EntityAlias, EntityClaimLink, ExtractedClaim, KnowledgeEntity,
         KnowledgeIndexJob, KnowledgeIndexJobStatus, KnowledgeIndexOperation,
-        SourceObservation,
+        Menu, MenuItem, SourceObservation,
     )
     from lifestyle_intelligence.researcher import worker
 
@@ -186,6 +186,14 @@ def test_worker_processes_entity_index_job_with_approved_claims_and_aliases(monk
             review_status=ReviewStatus.approved,
         ))
         session.add(EntityClaimLink(entity_id=entity_id, claim_id=claim_id))
+        session.add(Menu(id="menu-worker-test", entity_id=entity_id, title="Lunch menu"))
+        session.add(MenuItem(
+            id="menu-item-worker-test",
+            menu_id="menu-worker-test",
+            name="Grilled lobster",
+            price_minor=4500,
+            currency="GHS",
+        ))
         session.add(EntityAlias(
             entity_id=entity_id,
             alias="Coastal Kitchen Osu",
@@ -204,8 +212,8 @@ def test_worker_processes_entity_index_job_with_approved_claims_and_aliases(monk
         def __init__(self):
             self.indexed = []
 
-        def index_entity(self, entity, claims, aliases):
-            self.indexed.append((entity.id, [claim.id for claim in claims], aliases))
+        def index_entity(self, entity, claims, aliases, related_texts):
+            self.indexed.append((entity.id, [claim.id for claim in claims], aliases, related_texts))
 
         def remove_entity(self, entity_id):
             raise AssertionError("Entity should be indexed, not deleted")
@@ -213,7 +221,8 @@ def test_worker_processes_entity_index_job_with_approved_claims_and_aliases(monk
     service = RecordingService()
     monkeypatch.setattr(worker, "SessionLocal", TestSession)
     assert worker.process_one_index_job(service=service) is True
-    assert service.indexed == [(entity_id, [claim_id], ["Coastal Kitchen Osu"])]
+    assert service.indexed[0][:3] == (entity_id, [claim_id], ["Coastal Kitchen Osu"])
+    assert any("Grilled lobster" in text and "4500 GHS" in text for text in service.indexed[0][3])
 
     with TestSession() as session:
         job = session.scalar(select(KnowledgeIndexJob).where(KnowledgeIndexJob.id == job_id))
