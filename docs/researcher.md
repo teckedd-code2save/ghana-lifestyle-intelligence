@@ -39,28 +39,30 @@ Run the research-only stack with `docker compose up --build -d`. To enable seman
 
 ## Semantic knowledge indexing and retrieval
 
-- PostgreSQL remains authoritative. Milvus stores vectors keyed by extracted-claim ID only; search results are reloaded from PostgreSQL and filtered to claims that are still approved.
+- PostgreSQL remains authoritative. Milvus stores vectors for approved claims and active canonical entities. Claim results are reloaded from PostgreSQL and filtered to currently approved claims; entity results are reloaded and filtered to active entities.
 - The first embedding implementation uses FastEmbed with `BAAI/bge-small-en-v1.5` on CPU. It has no paid API dependency; the model must be downloaded and cached on first use.
 - Approving a claim creates a durable PostgreSQL index job. Rejecting a claim or returning it to review creates a removal job. The researcher worker processes these jobs independently from research runs.
-- `GET /api/knowledge/semantic-search?q=...` embeds the query, searches Milvus and returns approved claim records with their source URLs and observed timestamps.
+- `GET /api/knowledge/semantic-search?q=...` returns approved source-backed claims. `GET /api/knowledge/semantic-entities?q=...` returns canonical entities. `GET /api/knowledge/hybrid-search?q=...` combines keyword and semantic claim rankings with reciprocal-rank fusion and falls back to keyword results if Milvus is unavailable.
 - The Milvus collection uses a 384-dimensional cosine vector. Changing the embedding model or dimension requires a new collection/reindex plan; do not mix vectors from different models in one collection.
 - The first version records failed index jobs after bounded retries. Index jobs are claimed under a database row lock so a worker crash rolls the claim back to queued. Automated lease recovery and dead-letter operations remain to be built.
-- Backfill already-approved records with `python -m lifestyle_intelligence.semantic_reindex` inside the API or researcher container. The command queues idempotent upserts; the researcher worker performs the actual embedding and Milvus writes.
+- Backfill approved claims and active entities with `python -m lifestyle_intelligence.semantic_reindex` inside the API or researcher container. The command queues idempotent upserts; the researcher worker performs the actual embedding and Milvus writes.
+- Canonical entities distinguish venues from branches, preserve parent-child structure, and link to source-backed claims. Entity graph endpoints expose menus and menu items (prices stored in minor currency units, e.g. pesewas), contacts, booking capabilities and events.
+- Duplicate candidates are surfaced for human review. Explicit entity merge preserves the retired name as an alias, reassigns linked records and relationships, retains the merged entity record, and refreshes semantic indexing.
+- Index health is available at `GET /api/knowledge/index-status`; failed jobs can be retried through `POST /api/knowledge/index-jobs/{job_id}/retry`.
 
 ## Known limitations
 
 - The first live adapter uses one free search provider. Search engine throttling, bot checks, network restrictions and site terms can limit coverage.
 - Extraction captures page text and candidate emails, Ghanaian phone numbers, listed-price strings with nearby context, menu-page signals, booking links and mentioned booking channels. These are heuristic candidates, not normalized catalogue entries or verified booking capabilities.
-- Findings are evidence-backed claims, not canonical venue records. Entity resolution, branch modelling and catalogues remain outstanding.
+- Research extraction still creates reviewable claims rather than automatically creating or merging canonical entities. Human curation uses the entity and graph APIs; automated extraction-to-catalogue mapping and menu OCR/media processing remain outstanding.
 - The worker queue is durable in PostgreSQL, but lease expiry, retry policy, dead-letter handling and scheduler-driven refresh are not implemented yet.
 - No booking is submitted. Discovered links are not represented as confirmed reservations.
 
 ## Next engineering steps
 
 1. Add structured extraction for venue identity, menus, prices, contact details, media and booking channels.
-2. Add canonical entities, branches, catalogues and field-level freshness.
-3. Add worker leases, retries, run cancellation and scheduler refresh.
-4. Add canonical entity/branch identity and normalized menu catalogues.
+2. Add automated claim-to-entity resolution and structured extraction into menu, contact, booking and event records.
+3. Add field-level freshness, worker leases, run cancellation and scheduler refresh.
 5. Add robust booking capability inspection and form-field extraction.
 6. Add index-health reporting and relevance evaluation against a Ghana-focused query set.
 7. Add MCP adapters over the approved knowledge service.
