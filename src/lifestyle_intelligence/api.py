@@ -509,3 +509,109 @@ def create_event(entity_id: str, payload: EventCreate, session: Session = Depend
             "venue_entity_id": event.venue_entity_id, "starts_at": event.starts_at,
             "ends_at": event.ends_at, "price_minor": event.price_minor,
             "currency": event.currency, "status": event.status}
+
+
+
+@router.get("/knowledge/semantic-entities", response_model=list[EntityRead])
+def semantic_entity_search(
+    q: str = Query(min_length=2, max_length=500),
+    limit: int = Query(default=20, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    """Retrieve canonical venues, branches, events and other entities by meaning."""
+    from lifestyle_intelligence.semantic import build_semantic_service
+
+    normalized_query = q.strip()
+    if len(normalized_query) < 2:
+        raise HTTPException(status_code=422, detail="Query must contain at least 2 non-space characters")
+    try:
+        vector_ids = build_semantic_service().search_ids(normalized_query, limit * 3)
+    except Exception as exc:
+        logger.exception("Semantic entity search is unavailable")
+        raise HTTPException(status_code=503, detail="Semantic search is unavailable") from exc
+    entity_ids = [item.removeprefix("entity:") for item in vector_ids if item.startswith("entity:")]
+    if not entity_ids:
+        return []
+    entities = session.scalars(
+        select(KnowledgeEntity).where(
+            KnowledgeEntity.id.in_(entity_ids),
+            KnowledgeEntity.status == "active",
+        )
+    ).all()
+    by_id = {entity.id: entity for entity in entities}
+    return [by_id[item] for item in entity_ids if item in by_id][:limit]
+
+
+@router.get("/knowledge/hybrid-search")
+def hybrid_knowledge_search(
+    q: str = Query(min_length=2, max_length=500),
+    limit: int = Query(default=20, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    """Combine lexical and semantic rankings using reciprocal-rank fusion."""
+    normalized_query = q.strip()
+    if len(normalized_query) < 2:
+        raise HTTPException(status_code=422, detail="Query must contain at least 2 non-space characters")
+    term = f"%{normalized_query}%"
+    lexical = session.scalars(
+        select(ExtractedClaim)
+        .options(joinedload(ExtractedClaim.observation))
+        .where(
+            ExtractedClaim.review_status == ReviewStatus.approved,
+            or_(
+                ExtractedClaim.subject.ilike(term),
+                cast(ExtractedClaim.value, String).ilike(term),
+            ),
+        )
+        .order_by(ExtractedClaim.created_at.desc())
+        .limit(limit * 3)
+    ).all()
+    lexical_ids = [claim.id for claim in lexical]
+    semantic_ids: list[str] = []
+    semantic_available = True
+    try:
+        from lifestyle_intelligence.semantic import build_semantic_service
+        semantic_ids = [
+            item for item in build_semantic_service().search_ids(normalized_query, limit * 3)
+            if not item.startswith("entity:")
+        ]
+    except Exception:
+        semantic_available = False
+        logger.exception("Semantic leg of hybrid search is unavailable; using keyword results")
+    all_ids = list(dict.fromkeys(lexical_ids + semantic_ids))
+    if not all_ids:
+        return {"query": normalized_query, "semantic_available": semantic_available, "results": []}
+    current_claims = session.scalars(
+        select(ExtractedClaim)
+        .options(joinedload(ExtractedClaim.observation))
+        .where(
+            ExtractedClaim.id.in_(all_ids),
+            ExtractedClaim.review_status == ReviewStatus.approved,
+        )
+    ).all()
+    by_id = {claim.id: claim for claim in current_claims}
+    scores: dict[str, float] = {}
+    sources: dict[str, list[str]] = {}
+    for rank, claim_id in enumerate(lexical_ids, start=1):
+        scores[claim_id] = scores.get(claim_id, 0.0) + 1.0 / (60 + rank)
+        sources.setdefault(claim_id, []).append("keyword")
+    for rank, claim_id in enumerate(semantic_ids, start=1):
+        scores[claim_id] = scores.get(claim_id, 0.0) + 1.0 / (60 + rank)
+        sources.setdefault(claim_id, []).append("semantic")
+    ordered = sorted(
+        (claim_id for claim_id in scores if claim_id in by_id),
+        key=lambda claim_id: scores[claim_id],
+        reverse=True,
+    )[:limit]
+    return {
+        "query": normalized_query,
+        "semantic_available": semantic_available,
+        "results": [
+            {
+                **_claim_response(by_id[claim_id]),
+                "retrieval_score": scores[claim_id],
+                "retrieval_sources": sources[claim_id],
+            }
+            for claim_id in ordered
+        ],
+    }
