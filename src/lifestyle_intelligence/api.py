@@ -827,6 +827,35 @@ def semantic_index_status(session: Session = Depends(get_session)):
     }
 
 
+
+@router.get("/knowledge/index-jobs")
+def list_semantic_index_jobs(
+    status: KnowledgeIndexJobStatus | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    session: Session = Depends(get_session),
+):
+    statement = select(KnowledgeIndexJob)
+    if status is not None:
+        statement = statement.where(KnowledgeIndexJob.status == status)
+    jobs = session.scalars(
+        statement.order_by(KnowledgeIndexJob.created_at.desc()).limit(limit)
+    ).all()
+    return [
+        {
+            "id": job.id,
+            "record_id": job.claim_id,
+            "record_type": job.record_type,
+            "operation": job.operation.value,
+            "status": job.status.value,
+            "attempts": job.attempts,
+            "error": job.error,
+            "created_at": job.created_at,
+            "finished_at": job.finished_at,
+        }
+        for job in jobs
+    ]
+
+
 @router.post("/knowledge/index-jobs/{job_id}/retry")
 def retry_semantic_index_job(job_id: str, session: Session = Depends(get_session)):
     job = session.get(KnowledgeIndexJob, job_id)
