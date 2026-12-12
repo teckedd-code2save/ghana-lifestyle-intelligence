@@ -91,6 +91,20 @@ def test_canonical_entity_graph_preserves_branch_menu_contact_booking_and_event(
         assert body["booking_capabilities"][0]["status"] == "discovered"
         assert body["events"][0]["title"] == "Friday live music"
 
+        item_update = client.patch(f"/api/menu-items/{item.json()['id']}", json={
+            "price_minor": 5000,
+            "availability": "listed",
+        })
+        assert item_update.status_code == 200, item_update.text
+        booking_update = client.patch(
+            f"/api/booking-capabilities/{booking.json()['id']}",
+            json={"capability_status": "inspected"},
+        )
+        assert booking_update.status_code == 200, booking_update.text
+        refreshed_graph = client.get(f"/api/entities/{branch['id']}/graph").json()
+        assert refreshed_graph["menus"][0]["items"][0]["price_minor"] == 5000
+        assert refreshed_graph["booking_capabilities"][0]["status"] == "inspected"
+
 
 def test_duplicate_canonical_entity_is_flagged_not_silently_merged():
     suffix = uuid4().hex[:8]
