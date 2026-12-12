@@ -37,11 +37,11 @@ Source observations, AI-extracted claims and approved canonical facts are separa
 - The human workspace handles goal management and curation.
 - Broader exports/public distribution require source licensing, media rights, privacy and abuse review.
 
-See [deployment and distribution](deployment-and-distribution.md) and [consumer integration](consumer-integration.md).
+See [knowledge model](knowledge-model.md), [deployment and distribution](deployment-and-distribution.md) and [consumer integration](consumer-integration.md).
 
 ## Change propagation
 
-Canonical writes create transactional outbox events in the same PostgreSQL transaction. Idempotent consumers update Milvus and other derived indexes. Indexed records carry the canonical revision they represent. Reconciliation detects missed or stale projections.
+Claim review and entity mutations enqueue semantic index jobs in the same PostgreSQL transaction. Idempotent workers update Milvus. PostgreSQL records remain authoritative and search hydrates IDs from the current approved/active records. Full projection revisioning and reconciliation remain future work.
 
 ## Deployment constraints
 
