@@ -43,7 +43,7 @@ Delete local database data only when deliberately resetting the environment:
 docker compose down -v
 ```
 
-## Architecture
+After starting the vector profile, backfill claims that were approved before semantic indexing was added:\n\n```bash\ndocker compose exec researcher python -m lifestyle_intelligence.semantic_reindex\n```\n\nThe researcher worker consumes the queued index jobs. Query with `GET /api/knowledge/semantic-search?q=...`.\n\n## Architecture
 
 See:
 - [System architecture](docs/architecture.md)
