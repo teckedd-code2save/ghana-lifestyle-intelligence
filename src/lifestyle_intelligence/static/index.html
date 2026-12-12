@@ -122,7 +122,8 @@ async function searchKnowledge(){
 }
 document.querySelector("#knowledgeSearch").onclick=searchKnowledge;
 document.querySelector("#knowledgeQuery").addEventListener("keydown",event=>{if(event.key==="Enter")searchKnowledge()});
-\ndocument.querySelector("#refresh").onclick=refresh;
+
+document.querySelector("#refresh").onclick=refresh;
 document.querySelector("#refreshClaims").onclick=refreshClaims;
 render();refresh();refreshClaims();setInterval(()=>{refresh();refreshClaims()},5000);
 </script></body></html>
