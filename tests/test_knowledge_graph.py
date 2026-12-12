@@ -213,3 +213,46 @@ def test_entity_merge_reassigns_records_and_preserves_alias():
         alias_search = client.get("/api/entities", params={"q": f"Coastal Ktchen {suffix}"})
         assert alias_search.status_code == 200
         assert any(item["id"] == canonical["id"] for item in alias_search.json())
+
+
+
+def test_structured_place_price_and_event_search():
+    suffix = uuid4().hex[:8]
+    with TestClient(app) as client:
+        entity = client.post("/api/entities", json={
+            "entity_type": "venue",
+            "canonical_name": f"Labadi Seafood {suffix}",
+            "description": "Seafood and Ghanaian food",
+            "location": {"city": "Accra", "area": "Labadi", "country": "Ghana"},
+        }).json()
+        menu = client.post(f"/api/entities/{entity['id']}/menus", json={
+            "entity_id": entity["id"], "title": "Dinner"
+        }).json()
+        item = client.post(f"/api/menus/{menu['id']}/items", json={
+            "name": "Grilled lobster", "price_minor": 18000, "currency": "GHS"
+        })
+        assert item.status_code == 201
+
+        event = client.post(f"/api/entities/{entity['id']}/events", json={
+            "title": f"Seafood night {suffix}",
+            "venue_entity_id": entity["id"],
+            "starts_at": "2027-01-15T19:00:00Z",
+            "price_minor": 5000,
+            "currency": "GHS",
+        })
+        assert event.status_code == 201
+
+        places = client.get("/api/knowledge/places", params={
+            "q": "Labadi Seafood", "city": "Accra", "area": "Labadi",
+            "min_price_minor": 15000, "max_price_minor": 20000,
+        })
+        assert places.status_code == 200, places.text
+        assert places.json()[0]["entity"]["id"] == entity["id"]
+        assert places.json()[0]["listed_menu_items"][0]["price_minor"] == 18000
+
+        events = client.get("/api/knowledge/events", params={
+            "city": "Accra", "starts_after": "2027-01-01T00:00:00Z",
+            "starts_before": "2027-02-01T00:00:00Z",
+        })
+        assert events.status_code == 200, events.text
+        assert any(item["title"] == f"Seafood night {suffix}" for item in events.json())
