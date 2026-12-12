@@ -181,8 +181,11 @@ def claim_entity_candidates(
     for alias in aliases:
         aliases_by_entity.setdefault(alias.entity_id, []).append(alias.normalized_alias)
     extracted = claim.value.get("extracted_attributes", {}) if isinstance(claim.value, dict) else {}
-    extracted_area = str(extracted.get("area") or extracted.get("location", {}).get("area") or "").casefold()
-    extracted_city = str(extracted.get("city") or extracted.get("location", {}).get("city") or "").casefold()
+    extracted = extracted if isinstance(extracted, dict) else {}
+    extracted_location = extracted.get("location", {})
+    extracted_location = extracted_location if isinstance(extracted_location, dict) else {}
+    extracted_area = str(extracted.get("area") or extracted_location.get("area") or "").casefold()
+    extracted_city = str(extracted.get("city") or extracted_location.get("city") or "").casefold()
     ranked = []
     for entity in candidates:
         name_score = SequenceMatcher(None, _normalize_entity_name(claim.subject), entity.normalized_name).ratio()
