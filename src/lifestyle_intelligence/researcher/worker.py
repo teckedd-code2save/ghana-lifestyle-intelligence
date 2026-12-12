@@ -5,11 +5,12 @@ import logging
 import os
 import time
 
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from lifestyle_intelligence.db import SessionLocal, init_db
 from datetime import datetime, timezone
+
+from lifestyle_intelligence.db import SessionLocal, init_db
 
 from lifestyle_intelligence.models import (
     ExtractedClaim, KnowledgeIndexJob, KnowledgeIndexJobStatus,
