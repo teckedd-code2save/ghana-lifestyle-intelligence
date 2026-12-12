@@ -147,6 +147,8 @@ class KnowledgeEntity(Base):
     canonical_name: Mapped[str] = mapped_column(String(300), nullable=False)
     normalized_name: Mapped[str] = mapped_column(String(300), nullable=False)
     parent_id: Mapped[str | None] = mapped_column(ForeignKey("knowledge_entities.id"), nullable=True)
+    merged_into_id: Mapped[str | None] = mapped_column(ForeignKey("knowledge_entities.id"), nullable=True)
+    merged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     description: Mapped[str] = mapped_column(Text, default="")
     location: Mapped[dict] = mapped_column(JSON, default=dict)
     attributes: Mapped[dict] = mapped_column(JSON, default=dict)
@@ -245,3 +247,15 @@ class LifestyleEvent(Base):
     source_observation_id: Mapped[str | None] = mapped_column(ForeignKey("source_observations.id"), nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="unverified")
     observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+
+class EntityAlias(Base):
+    __tablename__ = "entity_aliases"
+    __table_args__ = (UniqueConstraint("entity_id", "normalized_alias", name="uq_entity_alias"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    entity_id: Mapped[str] = mapped_column(ForeignKey("knowledge_entities.id"), nullable=False, index=True)
+    alias: Mapped[str] = mapped_column(String(300), nullable=False)
+    normalized_alias: Mapped[str] = mapped_column(String(300), nullable=False, index=True)
+    source_entity_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
