@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from lifestyle_intelligence.db import SessionLocal, init_db
 
 from lifestyle_intelligence.models import (
-    ExtractedClaim, EntityClaimLink, KnowledgeEntity, KnowledgeIndexJob, KnowledgeIndexJobStatus,
+    ExtractedClaim, EntityAlias, EntityClaimLink, KnowledgeEntity, KnowledgeIndexJob, KnowledgeIndexJobStatus,
     KnowledgeIndexOperation, ResearchRun, RunStatus, ReviewStatus,
 )
 from lifestyle_intelligence.researcher.coordinator import ResearchCoordinator
@@ -75,7 +75,10 @@ def process_one_index_job(service=None) -> bool:
                             ExtractedClaim.review_status == ReviewStatus.approved,
                         )
                     ).all() if linked_claim_ids else []
-                    active_service.index_entity(entity, linked_claims)
+                    aliases = session.scalars(
+                        select(EntityAlias.alias).where(EntityAlias.entity_id == entity.id)
+                    ).all()
+                    active_service.index_entity(entity, linked_claims, aliases)
                 else:
                     active_service.remove_entity(job.claim_id)
             else:
