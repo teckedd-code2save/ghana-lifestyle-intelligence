@@ -39,7 +39,7 @@ This is an auditable merge, not a destructive delete. Review candidates before i
 
 ## Semantic indexing
 
-FastEmbed generates 384-dimensional multilingual sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 embeddings on CPU. Milvus stores claim IDs and entity:<id> IDs. Claim vectors are indexed only while their claims are approved. Entity vectors combine canonical name, type, description, location, attributes and approved linked claims.
+FastEmbed generates 384-dimensional multilingual sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2 embeddings on CPU. Milvus stores claim IDs and entity:<id> IDs. Claim vectors are indexed only while their claims are approved. Entity vectors combine canonical name, type, description, location, attributes, aliases, menu items and variants, contacts, booking capabilities, events, relationships and approved linked claims. Changes to structured graph records enqueue entity reindexing.
 
 Index updates are queued transactionally with review/entity changes. The worker claims one job with FOR UPDATE SKIP LOCKED. It retries up to five times, then records a failed job for explicit retry. If the worker crashes during processing, the open transaction rolls back and the job remains queued.
 
@@ -55,7 +55,7 @@ Run python -m lifestyle_intelligence.semantic_reindex to enqueue a full idempote
 
 ## Current boundaries
 
-- Research extraction still produces evidence and reviewable claims. It does not automatically create canonical entities or promote extracted menu/contact/booking candidates into trusted structured records.
+- Research extraction still produces evidence and reviewable claims. The workspace suggests possible entity matches and lets a curator explicitly link evidence; it does not automatically create canonical entities or promote extracted menu/contact/booking candidates into trusted structured records. Structured records can be corrected through PATCH endpoints, and each correction refreshes the entity vector.
 - The API is not yet authenticated or tenant-scoped. Do not expose it publicly or use it for production writes before access control is added.
 - No object-storage media pipeline, image OCR, menu-PDF ingestion or field-level scheduler is implemented yet.
 - Semantic relevance has not yet been benchmarked against a Ghana-specific judged query set. Milvus is replaceable; pgvector should be benchmarked before choosing a permanent backend.
