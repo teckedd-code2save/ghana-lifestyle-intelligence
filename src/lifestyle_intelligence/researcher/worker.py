@@ -107,10 +107,10 @@ def process_one_index_job(service=None) -> bool:
                         )
                     ).all()
                     related_texts = [
-                        f"menu {menu.title}" for menu in menus
+                        f"menu {menu.title} {menu.status}" for menu in menus
                     ] + [
                         " ".join(part for part in (
-                            item.name, item.description, item.category or "",
+                            item.name, item.description, item.category or "", item.availability,
                             f"{item.price_minor} {item.currency}" if item.price_minor is not None else "",
                         ) if part)
                         for item in menu_items
@@ -118,7 +118,7 @@ def process_one_index_job(service=None) -> bool:
                         " ".join(part for part in (
                             variant.name,
                             f"{variant.price_minor} {variant.currency}" if variant.price_minor is not None else "",
-                            str(variant.attributes),
+                            variant.availability, str(variant.attributes),
                         ) if part)
                         for variant in variants
                     ] + [
