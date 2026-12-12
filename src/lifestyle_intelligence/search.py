@@ -150,6 +150,9 @@ def search(session, query, normalized, filters, limit, claim_response):
         add("claim", claim.id, "keyword", rank, claim_response(claim))
     fields = [
         contains(KnowledgeEntity.canonical_name),
+        contains(KnowledgeEntity.location["city"].as_string()),
+        contains(KnowledgeEntity.location["area"].as_string()),
+        contains(KnowledgeEntity.entity_type),
         contains(KnowledgeEntity.description),
         contains(cast(KnowledgeEntity.attributes, String)),
     ]

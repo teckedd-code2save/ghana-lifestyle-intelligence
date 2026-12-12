@@ -147,7 +147,16 @@ class SemanticKnowledgeService:
         import json
 
         location = json.dumps(entity.location, ensure_ascii=False, sort_keys=True, default=str)
-        attributes = json.dumps(entity.attributes, ensure_ascii=False, sort_keys=True, default=str)
+        attributes = json.dumps(
+            {
+                k: v
+                for k, v in entity.attributes.items()
+                if k not in {"inventory", "profile_claim_id", "sources", "source_date", "review"}
+            },
+            ensure_ascii=False,
+            sort_keys=True,
+            default=str,
+        )
         document = "\n".join(
             part
             for part in (

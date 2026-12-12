@@ -19,3 +19,11 @@ compose run --rm --no-deps -v "$PWD/validation:/checks:ro" app sh -ec '
   export VALIDATION_MILVUS_URI=http://milvus:19530
   python -m pytest -q /checks/test_vector_stack.py
 '
+compose exec -T app python -m lifestyle_intelligence.ghana
+compose exec -T app python -m lifestyle_intelligence.ghana
+python validation/check_inventory.py
+compose exec -T researcher python -m lifestyle_intelligence.reconcile
+compose down
+compose up -d --wait --wait-timeout 240
+python validation/check_inventory.py
+compose exec -T researcher python -m lifestyle_intelligence.reconcile

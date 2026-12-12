@@ -246,6 +246,12 @@ def review_claim(
         select(EntityClaimLink.entity_id).where(EntityClaimLink.claim_id == claim.id)
     ).all()
     for entity_id in linked_entity_ids:
+        entity = session.get(KnowledgeEntity, entity_id)
+        if entity and entity.attributes.get("profile_claim_id") == claim.id:
+            entity.attributes = {**entity.attributes, "review": claim.review_status.value}
+            # Withdrawing the imported profile must withdraw the corresponding listing.
+            if claim.review_status == ReviewStatus.rejected and entity.status == "active":
+                entity.status = "archived"
         session.add(KnowledgeIndexJob(
             claim_id=entity_id,
             record_type="entity",
@@ -466,11 +472,16 @@ def get_entity_graph(entity_id: str, session: Session = Depends(get_session)):
     variants = session.scalars(
         select(MenuItemVariant).where(MenuItemVariant.menu_item_id.in_(item_ids))
     ).all() if item_ids else []
+    source_ids = [menu.source_observation_id for menu in menus if menu.source_observation_id]
+    sources = {row.id: row.source_url for row in session.scalars(
+        select(SourceObservation).where(SourceObservation.id.in_(source_ids))
+    )} if source_ids else {}
     return {
         "entity": EntityRead.model_validate(entity).model_dump(mode="json"),
         "relationships": [RelationshipRead.model_validate(item).model_dump(mode="json") for item in relationships],
         "menus": [
             {"id": menu.id, "title": menu.title, "currency": menu.currency, "status": menu.status,
+             "source_url": sources.get(menu.source_observation_id),
              "items": [{"id": item.id, "name": item.name, "description": item.description,
                         "category": item.category, "price_minor": item.price_minor,
                         "currency": item.currency, "availability": item.availability,
