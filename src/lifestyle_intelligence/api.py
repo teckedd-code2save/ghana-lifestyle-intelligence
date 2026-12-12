@@ -248,7 +248,10 @@ def semantic_search_approved_knowledge(
     if len(normalized_query) < 2:
         raise HTTPException(status_code=422, detail="Query must contain at least 2 non-space characters")
     try:
-        claim_ids = build_semantic_service().search_ids(normalized_query, limit)
+        claim_ids = [
+            item for item in build_semantic_service().search_ids(normalized_query, limit * 3)
+            if not item.startswith("entity:")
+        ][:limit]
     except Exception as exc:
         logger.exception("Semantic knowledge search is unavailable")
         raise HTTPException(
