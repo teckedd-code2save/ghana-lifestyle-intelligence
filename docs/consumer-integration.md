@@ -13,7 +13,7 @@ The current branch provides the first evidence-to-review-to-consumer flow:
 - `GET /api/claims`: list extracted claims, optionally filtered by review status.
 - `PATCH /api/claims/{id}/review`: approve, reject or return a claim to review.
 - `GET /api/knowledge/claims`: return approved claims for a consuming application.
-- `GET /api/knowledge/search?q=...`: keyword search across approved claim subjects and extracted values.
+- `GET /api/knowledge/search?q=...`: keyword search across approved claim subjects and extracted values.\n- `GET /api/knowledge/semantic-search?q=...`: semantic retrieval over approved claims indexed in Milvus; results are hydrated from PostgreSQL.
 - `GET /docs`: interactive OpenAPI contract.
 
 Claims are not canonical entities yet. This first consumer feed intentionally exposes approved claims with their source URL and observation timestamp. It does not claim to be the final Lifestyle Agent search API.
@@ -24,7 +24,7 @@ Research-goal endpoints support creating goals, enqueueing runs, inspecting run 
 
 The stable, versioned consumer API will grow to include:
 
-- `/knowledge/search`: implemented as keyword search over approved claim subjects and values; geographic and semantic retrieval with structured filters remain future work.
+- `/knowledge/search`: implemented as keyword search over approved claim subjects and values; geographic retrieval and richer structured filters remain future work.
 - `/entities/{id}`: canonical entity and branch/location details.
 - `/entities/{id}/catalogues`: menus, items, variants and listed prices with currency, source and verification dates.
 - `/entities/{id}/booking-capabilities`: actionable booking channels, entry points, required fields and inspection state.
@@ -61,6 +61,6 @@ Do not collapse listed price into current price, discovered URL into working boo
 
 - Version REST and MCP contracts before external production distribution.
 - Keep stable canonical IDs across revisions and merges.
-- Treat vector search as an implementation detail. Consumers receive canonical records, not Milvus IDs.
+- Treat vector search as an implementation detail. Semantic search is currently backed by FastEmbed plus optional Milvus; consumers receive approved PostgreSQL claim records and source evidence, never raw Milvus IDs.
 - Return explicit unknown or stale states rather than guessing.
 - Document pagination, filtering, rate limits, errors and deprecation before external distribution.
