@@ -134,3 +134,90 @@ def test_entity_embedding_includes_canonical_fields_and_approved_linked_claims()
     assert "Coastal Kitchen" in document
     assert "Labadi" in document
     assert "Ghanaian seafood" in document
+
+
+
+def test_worker_processes_entity_index_job_with_approved_claims_and_aliases(monkeypatch):
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from lifestyle_intelligence.db import Base
+    from lifestyle_intelligence.models import (
+        EntityAlias, EntityClaimLink, ExtractedClaim, KnowledgeEntity,
+        KnowledgeIndexJob, KnowledgeIndexJobStatus, KnowledgeIndexOperation,
+        SourceObservation,
+    )
+    from lifestyle_intelligence.researcher import worker
+
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+    TestSession = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    observation_id = "observation-worker-test"
+    entity_id = "entity-worker-test"
+    claim_id = "claim-worker-test"
+    job_id = "job-worker-test"
+    with TestSession() as session:
+        session.add(SourceObservation(
+            id=observation_id,
+            source_url="https://example.org/worker-test",
+            title="Worker test",
+        ))
+        session.add(KnowledgeEntity(
+            id=entity_id,
+            entity_type="venue",
+            canonical_name="Coastal Kitchen",
+            normalized_name="coastal kitchen",
+            description="Seafood restaurant",
+            location={"city": "Accra"},
+            attributes={},
+            status="active",
+        ))
+        session.add(ExtractedClaim(
+            id=claim_id,
+            observation_id=observation_id,
+            subject="Grilled lobster",
+            claim_type="menu_item",
+            value={"dish": "grilled lobster"},
+            review_status=ReviewStatus.approved,
+        ))
+        session.add(EntityClaimLink(entity_id=entity_id, claim_id=claim_id))
+        session.add(EntityAlias(
+            entity_id=entity_id,
+            alias="Coastal Kitchen Osu",
+            normalized_alias="coastal kitchen osu",
+        ))
+        session.add(KnowledgeIndexJob(
+            id=job_id,
+            claim_id=entity_id,
+            record_type="entity",
+            operation=KnowledgeIndexOperation.upsert,
+            status=KnowledgeIndexJobStatus.queued,
+        ))
+        session.commit()
+
+    class RecordingService:
+        def __init__(self):
+            self.indexed = []
+
+        def index_entity(self, entity, claims, aliases):
+            self.indexed.append((entity.id, [claim.id for claim in claims], aliases))
+
+        def remove_entity(self, entity_id):
+            raise AssertionError("Entity should be indexed, not deleted")
+
+    service = RecordingService()
+    monkeypatch.setattr(worker, "SessionLocal", TestSession)
+    assert worker.process_one_index_job(service=service) is True
+    assert service.indexed == [(entity_id, [claim_id], ["Coastal Kitchen Osu"])]
+
+    with TestSession() as session:
+        job = session.scalar(select(KnowledgeIndexJob).where(KnowledgeIndexJob.id == job_id))
+        assert job.status == KnowledgeIndexJobStatus.completed
+        assert job.attempts == 1
+
+    engine.dispose()
