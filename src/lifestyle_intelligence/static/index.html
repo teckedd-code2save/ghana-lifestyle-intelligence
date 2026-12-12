@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ghana Lifestyle Intelligence</title>
+    <link rel="stylesheet" href="/static/workspace.css" />
+    <script defer src="/static/workspace.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="#explore"
+          ><svg viewBox="0 0 40 40" width="38" aria-hidden="true">
+            <rect width="40" height="40" rx="12" fill="#124c40" />
+            <circle cx="23" cy="15" r="7" fill="#ffc46b" />
+            <path
+              d="M6 22 Q16 17 25 24 T40 25 M6 28 Q15 23 24 30 T40 31"
+              stroke="#eff5de"
+              fill="none"
+              stroke-width="2.6"
+            />
+          </svg>
+          Ghana <span>Intelligence</span></a
+        >
+        <nav aria-label="Workspace">
+          <a href="#explore">Explore</a><a href="#research">Research</a
+          ><a href="#review">Review <small id="pending" hidden></small></a
+          ><a href="#coverage">Coverage</a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="explore">
+        <div class="intro">
+          <div>
+            <h1>Explore Ghana</h1>
+            <p id="summary">Search the local inventory.</p>
+          </div>
+          <svg class="land" viewBox="0 0 360 110" aria-hidden="true">
+            <defs>
+              <linearGradient id="fade">
+                <stop stop-color="#f8f8f3" />
+                <stop offset=".47" stop-color="#f8f8f3" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <circle cx="229" cy="49" r="37" fill="#f9b64b" />
+            <path
+              d="M0 89Q64 68 110 80C186 99 185 39 244 64S307 59 360 62V98H0Z"
+              fill="#c8dbbf"
+            />
+            <path
+              d="M0 94C67 85 130 36 195 72S284 54 360 70V98H0Z"
+              fill="#83ad91"
+            />
+            <path
+              d="M0 92C89 60 111 64 176 87S281 39 360 80V98H0Z"
+              fill="#347764"
+            />
+            <path d="M205 98Q259 55 360 87V98Z" fill="#124c40" />
+            <g fill="#124c40">
+              <path d="M281 90Q288 49 318 24Q296 51 290 90Z" />
+              <path
+                d="M315 27Q280 3 261 32Q288 17 315 29Q286 17 272 54Q294 29 316 29Q291 -1 279 5Q305 4 315 26Q321 -2 349 6Q330 10 317 27Q353 10 357 40Q340 25 318 29Q348 33 339 60Q336 38 315 27"
+              />
+            </g>
+            <path
+              d="M123 31q7-2 11 4q4-7 12-7M148 18q5-1 9 3q3-5 9-5"
+              stroke="#347764"
+              stroke-width="2"
+              fill="none"
+            />
+            <rect width="360" height="100" fill="url(#fade)" />
+          </svg>
+        </div>
+        <form id="lookup" role="search">
+          <div class="searchbar">
+            <svg
+              width="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <circle cx="10" cy="10" r="7" />
+              <path d="m15 15 6 6" />
+            </svg>
+            <input
+              type="search"
+              id="q"
+              maxlength="500"
+              aria-label="Search places, food and activities"
+              placeholder="Try “live music”"
+              autocomplete="off"
+            />
+            <button class="primary">Search</button>
+          </div>
+          <div class="filters">
+            <select id="city" aria-label="City or town">
+              <option value="">All locations</option>
+            </select>
+            <select id="kind" aria-label="Category">
+              <option value="">All categories</option>
+            </select>
+            <button
+              type="button"
+              class="quiet"
+              id="more"
+              aria-expanded="false"
+              aria-controls="extra"
+            >
+              More filters
+            </button>
+            <button type="button" class="link" id="clear" hidden>Reset</button>
+          </div>
+          <div class="extra" hidden id="extra">
+            <label>Area<input id="area" placeholder="e.g. Osu" /></label>
+            <label
+              >Max listed price (GH₵)<input
+                id="budget"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Any amount"
+            /></label>
+            <label>Event date<input id="date" type="date" /></label>
+            <button class="quiet">Apply</button>
+          </div>
+        </form>
+        <div class="head">
+          <h2 id="resultTitle">Places</h2>
+          <span class="note" id="mode" aria-live="polite"></span>
+        </div>
+        <div id="results" aria-live="polite"></div>
+        <button id="showMore" class="quiet" hidden>Show more</button>
+      </section>
+      <section id="research" hidden>
+        <div class="intro">
+          <div>
+            <h1>Agent Researcher</h1>
+            <p>Collect sources for review. Choose a topic or write your own.</p>
+          </div>
+        </div>
+        <form id="researchForm" class="panel">
+          <label
+            >Research goal<input
+              id="goal"
+              required
+              minlength="3"
+              maxlength="240"
+              placeholder="Find art galleries with weekend exhibitions"
+          /></label>
+          <div id="topics" class="filters">
+            <button type="button">Local food</button
+            ><button type="button">Menus and prices</button
+            ><button type="button">Live music</button
+            ><button type="button">Outdoor activities</button
+            ><button type="button">Booking options</button>
+          </div>
+          <div class="line">
+            <label>Location<input id="region" value="Accra" required /></label
+            ><button class="primary">Start selected research</button>
+          </div>
+        </form>
+        <div class="head">
+          <h2>Recent research</h2>
+          <button class="quiet" id="refreshActivity">Refresh</button>
+        </div>
+        <div id="activity" aria-live="polite"></div>
+      </section>
+      <section id="review" hidden>
+        <div class="intro">
+          <div>
+            <h1>Review evidence</h1>
+            <p>
+              Open the source before approving a claim. Rejecting an imported
+              profile also archives its listing.
+            </p>
+          </div>
+        </div>
+        <div class="head">
+          <h2>Awaiting review</h2>
+          <button class="quiet" id="refreshReview">Refresh</button>
+        </div>
+        <div id="claims"></div>
+      </section>
+      <section id="coverage" hidden>
+        <div class="intro">
+          <div>
+            <h1>Coverage</h1>
+            <p>
+              See what is recorded, where it came from and what needs attention.
+            </p>
+          </div>
+          <button class="quiet" id="refreshCoverage">Refresh</button>
+        </div>
+        <div id="report" aria-live="polite"></div>
+      </section>
+    </main>
+    <dialog id="details" aria-labelledby="placeName">
+      <form method="dialog">
+        <button aria-label="Close details" class="close">×</button>
+      </form>
+      <div id="info"></div>
+    </dialog>
+    <div id="notice" role="status" hidden></div>
+  </body>
+</html>
