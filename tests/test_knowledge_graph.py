@@ -186,6 +186,16 @@ def test_entity_merge_reassigns_records_and_preserves_alias():
             "description": "Duplicate listing",
         }).json()
 
+        district = client.post("/api/entities", json={
+            "entity_type": "district", "canonical_name": f"Osu {suffix}"
+        }).json()
+        relation = client.post("/api/relationships", json={
+            "source_entity_id": duplicate["id"],
+            "target_entity_id": district["id"],
+            "relation_type": "located_in",
+        })
+        assert relation.status_code == 201
+
         menu = client.post(f"/api/entities/{duplicate['id']}/menus", json={
             "entity_id": duplicate["id"], "title": "Dinner menu"
         })
@@ -209,6 +219,8 @@ def test_entity_merge_reassigns_records_and_preserves_alias():
         graph = client.get(f"/api/entities/{canonical['id']}/graph").json()
         assert any(item["title"] == "Dinner menu" for item in graph["menus"])
         assert any(item["value"] == "+233200000001" for item in graph["contacts"])
+        assert any(item["relation_type"] == "located_in" and
+                   item["source_entity_id"] == canonical["id"] for item in graph["relationships"])
 
         alias_search = client.get("/api/entities", params={"q": f"Coastal Ktchen {suffix}"})
         assert alias_search.status_code == 200
