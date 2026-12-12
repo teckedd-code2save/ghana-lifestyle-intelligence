@@ -54,7 +54,7 @@ class MilvusVectorIndex:
                 dimension=self.dimension,
                 primary_field_name="claim_id",
                 id_type="string",
-                max_length=36,
+                max_length=80,
                 vector_field_name="embedding",
                 metric_type="COSINE",
             )
@@ -113,8 +113,30 @@ class SemanticKnowledgeService:
         vector = self.embeddings.embed([claim_document(claim)])[0]
         self.index.upsert(claim.id, vector)
 
+    def index_entity(self, entity) -> None:
+        if entity.status != "active":
+            self.index.delete(f"entity:{entity.id}")
+            return
+        import json
+        location = json.dumps(entity.location, ensure_ascii=False, sort_keys=True, default=str)
+        attributes = json.dumps(entity.attributes, ensure_ascii=False, sort_keys=True, default=str)
+        document = "\\n".join(
+            part for part in (
+                entity.canonical_name,
+                entity.entity_type.replace("_", " "),
+                entity.description,
+                location,
+                attributes,
+            ) if part
+        )
+        vector = self.embeddings.embed([document])[0]
+        self.index.upsert(f"entity:{entity.id}", vector)
+
     def remove_claim(self, claim_id: str) -> None:
         self.index.delete(claim_id)
+
+    def remove_entity(self, entity_id: str) -> None:
+        self.index.delete(f"entity:{entity_id}")
 
     def search_ids(self, query: str, limit: int = 20) -> list[str]:
         normalized = query.strip()
