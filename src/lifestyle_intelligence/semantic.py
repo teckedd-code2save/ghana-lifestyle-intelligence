@@ -120,7 +120,7 @@ class SemanticKnowledgeService:
         import json
         location = json.dumps(entity.location, ensure_ascii=False, sort_keys=True, default=str)
         attributes = json.dumps(entity.attributes, ensure_ascii=False, sort_keys=True, default=str)
-        document = "\\n".join(
+        document = "\n".join(
             part for part in (
                 entity.canonical_name,
                 entity.entity_type.replace("_", " "),
