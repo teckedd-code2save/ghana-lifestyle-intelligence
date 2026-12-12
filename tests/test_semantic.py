@@ -88,6 +88,18 @@ def test_semantic_search_hydrates_only_currently_approved_claims(monkeypatch):
         )
         assert approved.status_code == 200
 
+        from sqlalchemy import select
+        from lifestyle_intelligence.db import SessionLocal
+        from lifestyle_intelligence.models import KnowledgeIndexJob
+
+        with SessionLocal() as db:
+            queued_jobs = db.scalars(
+                select(KnowledgeIndexJob).where(
+                    KnowledgeIndexJob.claim_id == created_ids[0]
+                )
+            ).all()
+            assert any(job.operation.value == "upsert" for job in queued_jobs)
+
         class FakeService:
             def search_ids(self, query, limit):
                 return created_ids
