@@ -34,3 +34,19 @@ Eight listed specials at Buka in Osu provide a price-filter test. They cannot es
 ## Run automated research in Compose
 
 Open **Research**, enter a topic and location, and start the run. Refresh the activity list, then open Review. A blocked site can yield no useful evidence. Inspect the source yourself, link matching evidence to the correct branch and approve only supported claims. Use the [API](consumer-integration.md) for structured menu or entity edits. Search does not initiate web crawling, book a table or send a message.
+
+## Transfer owner decisions to PostgreSQL
+
+Use a trusted export from **Coverage → Download inventory and decisions**. This file is privileged input. Preserve it privately and never import one supplied by a stranger. Start the full service, load the matching Ghana inventory and take a backup first. Pause local reviews during import.
+
+Run these commands from the repository root, replacing the file path if necessary. The first command runs a transaction and rolls it back. Read the proposed IDs and statuses before applying the second.
+
+```bash
+file="$HOME/Downloads/ghana-inventory.json"
+docker compose exec -T app python -m lifestyle_intelligence.workspace_import < "$file"
+docker compose exec -T app python -m lifestyle_intelligence.workspace_import --apply < "$file"
+```
+
+New submissions enter PostgreSQL only after approval. Later withdrawals archive them and queue vector removal. The original source-listed imports remain searchable when reopened. A subsequent run with the same export should return an empty changes array. Older decisions cannot overwrite newer reviews. Conflicting profile contents, local archives and possible duplicates require manual resolution. The command leaves menu data unchanged.
+
+Wait for indexing to finish, run `docker compose exec -T researcher python -m lifestyle_intelligence.reconcile` and query the new place by name. This transfer is manual and one-way. It does not publish private additions in the public Git repository or send changes from PostgreSQL back to the private app.

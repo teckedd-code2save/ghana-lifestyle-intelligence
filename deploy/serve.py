@@ -5,8 +5,8 @@ ephemeral volume. Run as a non-root user with one process per container.
 """
 
 import os
-import socket
 import secrets
+import socket
 import subprocess
 from importlib.util import find_spec
 from pathlib import Path

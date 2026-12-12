@@ -35,6 +35,7 @@ def export(path, address):
         SEMANTIC_MIN_COSINE="0.35",
     )
     from fastapi.testclient import TestClient
+
     from lifestyle_intelligence.db import SessionLocal
     from lifestyle_intelligence.ghana import load_inventory
     from lifestyle_intelligence.main import app
@@ -67,14 +68,16 @@ def export(path, address):
         )
         for e in places:
             words.update(re.findall(r"[a-z]{4,}", e["description"].lower()))
-        terms = sorted(words - set("with from and that this for near through also the".split()))
+        terms = sorted(
+            words - {"with", "from", "and", "that", "this", "for", "near", "through", "also", "the"}
+        )
         postings = {}
         for term, vector in zip(terms, service.embeddings.embed(terms), strict=True):
             matches = service.index.search(vector, 5)
             if matches:
                 postings[term] = [ids[k.removeprefix("entity:")] for k in matches]
         Path(__file__).with_name("inventory.json").write_text(
-            json.dumps(dict(places=places, menus=menus, postings=postings), ensure_ascii=False)
+            json.dumps({"places": places, "menus": menus, "postings": postings}, ensure_ascii=False)
         )
         print(len(places), "places,", len(postings), "indexed terms")
         service.index.client.close()

@@ -20,7 +20,7 @@ The December 12, 2026 import has 24 places, 12 named cities and towns, 18 source
 | [Full service](docs/deployment-and-distribution.md#start-the-full-service) | Per-query multilingual embeddings, Milvus Standalone, SQL filters and rank fusion | PostgreSQL, worker, research goals, evidence review and media intake |
 | [Single-container search](docs/deployment-and-distribution.md#run-a-read-only-search-container) | Per-query multilingual embeddings and Milvus Lite | Read-only. Rebuilds PostgreSQL and vectors from the bundled inventory at boot. |
 
-These runtimes share the published Ghana inventory. The private app and PostgreSQL do not synchronize edits. Unstressed continues to use Qloo. See [how to compare providers](docs/architecture.md#evaluating-a-provider-change).
+These runtimes share the published Ghana inventory. Transfer owner decisions to PostgreSQL with the [manual importer](docs/workspace.md#transfer-owner-decisions-to-postgresql). Unstressed continues to use Qloo. See [how to compare providers](docs/architecture.md#evaluating-a-provider-change).
 
 ## Start the full service
 
