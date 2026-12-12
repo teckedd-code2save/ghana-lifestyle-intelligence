@@ -113,6 +113,8 @@ class EntityRead(BaseModel):
     canonical_name: str
     normalized_name: str
     parent_id: str | None
+    merged_into_id: str | None
+    merged_at: datetime | None
     description: str
     location: dict
     attributes: dict
