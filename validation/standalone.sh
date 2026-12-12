@@ -17,7 +17,7 @@ compose run --rm --no-deps -v "$PWD/validation:/checks:ro" app sh -ec '
   pip install -q "pytest>=8,<9" httpx2
   export VALIDATION_DATABASE_URL="$DATABASE_URL"
   export VALIDATION_MILVUS_URI=http://milvus:19530
-  python -m pytest -q /checks/test_vector_stack.py
+  python -m pytest -p no:cacheprovider -q /checks/test_vector_stack.py
 '
 compose exec -T app python -m lifestyle_intelligence.ghana
 compose exec -T app python -m lifestyle_intelligence.ghana

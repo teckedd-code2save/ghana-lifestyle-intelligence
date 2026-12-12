@@ -114,7 +114,10 @@ class MilvusVectorIndex:
             timeout=3,
         )
         return [
-            str(hit["id"]) for hit in results[0] if hit["distance"] >= settings.semantic_min_cosine
+            # Standalone returns the schema primary key. Lite can use the generic alias.
+            str(hit["claim_id"] if "claim_id" in hit else hit["id"])
+            for hit in results[0]
+            if hit["distance"] >= settings.semantic_min_cosine
         ]
 
 

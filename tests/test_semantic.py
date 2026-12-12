@@ -227,3 +227,17 @@ def test_worker_processes_entity_index_job_with_approved_claims_and_aliases(monk
         assert job.attempts == 1
 
     engine.dispose()
+
+
+def test_standalone_and_lite_primary_keys():
+    from lifestyle_intelligence.semantic import MilvusVectorIndex
+
+    class Client:
+        def has_collection(self, *args, **kwargs):
+            return True
+
+        def search(self, **kwargs):
+            return [[{"claim_id": "entity:one", "distance": 0.85}, {"id": "two", "distance": 0.9}]]
+
+    index = MilvusVectorIndex(Client())
+    assert index.search([0.0] * index.dimension, 2) == ["entity:one", "two"]
