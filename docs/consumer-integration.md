@@ -18,7 +18,7 @@ The current branch provides the first evidence-to-review-to-consumer flow:
 - `GET /api/knowledge/semantic-entities?q=...`: semantic retrieval over active canonical entities.
 - `GET /api/knowledge/hybrid-search?q=...`: keyword and semantic claim retrieval combined with reciprocal-rank fusion.
 - `GET /api/entities/{id}/graph`: retrieve an entity with its relationships, menus/items, contacts, booking capabilities and events.
-- `GET /api/knowledge/index-status`: inspect queued and failed vector-index jobs; retry failed jobs through the index-jobs API.
+- `GET /api/knowledge/index-status` and `GET /api/knowledge/index-jobs`: inspect queued and failed vector-index jobs; retry failed jobs through the index-jobs API.\n- `GET /api/claims/{id}/entity-candidates`: receive human-reviewed entity match suggestions for a source-backed claim.
 - `GET /api/knowledge/places`: structured place search with location and listed-price filters.
 - `GET /api/knowledge/events`: event search with date and location filters.
 - `GET /api/sources/{id}/freshness`: inspect the observations and structured facts associated with one source.
