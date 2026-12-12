@@ -113,7 +113,7 @@ class SemanticKnowledgeService:
         vector = self.embeddings.embed([claim_document(claim)])[0]
         self.index.upsert(claim.id, vector)
 
-    def index_entity(self, entity) -> None:
+    def index_entity(self, entity, claims=()) -> None:
         if entity.status != "active":
             self.index.delete(f"entity:{entity.id}")
             return
@@ -127,6 +127,7 @@ class SemanticKnowledgeService:
                 entity.description,
                 location,
                 attributes,
+                *[claim_document(claim) for claim in claims],
             ) if part
         )
         vector = self.embeddings.embed([document])[0]
