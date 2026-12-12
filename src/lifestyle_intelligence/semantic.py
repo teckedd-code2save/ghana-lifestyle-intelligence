@@ -1,0 +1,130 @@
+"""Semantic indexing and retrieval over approved canonical knowledge claims.
+
+PostgreSQL remains authoritative. Milvus stores only claim IDs and vectors; every
+search hit is hydrated from PostgreSQL and filtered against current review status.
+"""
+from __future__ import annotations
+
+import logging
+from collections.abc import Iterable, Sequence
+from typing import Protocol
+
+from pymilvus import MilvusClient
+
+from lifestyle_intelligence.config import settings
+from lifestyle_intelligence.models import ExtractedClaim
+
+logger = logging.getLogger(__name__)
+
+
+class EmbeddingProvider(Protocol):
+    def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
+
+
+class VectorIndex(Protocol):
+    def upsert(self, claim_id: str, vector: list[float]) -> None: ...
+    def delete(self, claim_id: str) -> None: ...
+    def search(self, vector: list[float], limit: int) -> list[str]: ...
+
+
+class FastEmbedProvider:
+    """CPU embedding provider; model is downloaded on first use and then cached."""
+
+    def __init__(self, model_name: str | None = None):
+        from fastembed import TextEmbedding
+
+        self.model = TextEmbedding(
+            model_name=model_name or settings.embedding_model,
+            providers=["CPUExecutionProvider"],
+        )
+
+    def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        return [vector.tolist() for vector in self.model.embed(list(texts))]
+
+
+class MilvusVectorIndex:
+    def __init__(self, client: MilvusClient | None = None):
+        self.client = client or MilvusClient(
+            uri=settings.milvus_uri,
+            token=settings.milvus_token,
+        )
+        self.collection = settings.milvus_collection
+        self.dimension = settings.embedding_dimension
+        if not self.client.has_collection(self.collection):
+            self.client.create_collection(
+                collection_name=self.collection,
+                dimension=self.dimension,
+                primary_field_name="claim_id",
+                id_type="string",
+                max_length=36,
+                vector_field_name="embedding",
+                metric_type="COSINE",
+            )
+
+    def upsert(self, claim_id: str, vector: list[float]) -> None:
+        if len(vector) != self.dimension:
+            raise ValueError(
+                f"Embedding dimension {len(vector)} does not match configured "
+                f"dimension {self.dimension}"
+            )
+        self.client.upsert(
+            collection_name=self.collection,
+            data=[{"claim_id": claim_id, "embedding": vector}],
+        )
+
+    def delete(self, claim_id: str) -> None:
+        self.client.delete(
+            collection_name=self.collection,
+            ids=[claim_id],
+        )
+
+    def search(self, vector: list[float], limit: int) -> list[str]:
+        if len(vector) != self.dimension:
+            raise ValueError(
+                f"Embedding dimension {len(vector)} does not match configured "
+                f"dimension {self.dimension}"
+            )
+        results = self.client.search(
+            collection_name=self.collection,
+            data=[vector],
+            limit=limit,
+            output_fields=[],
+        )
+        return [str(hit["id"]) for hit in results[0]]
+
+
+def claim_document(claim: ExtractedClaim) -> str:
+    """Build a stable, searchable text representation without losing claim context."""
+    import json
+
+    value = json.dumps(claim.value, ensure_ascii=False, sort_keys=True, default=str)
+    return "\n".join(
+        part for part in (claim.subject, claim.claim_type.replace("_", " "), value) if part
+    )
+
+
+class SemanticKnowledgeService:
+    def __init__(self, embeddings: EmbeddingProvider, index: VectorIndex):
+        self.embeddings = embeddings
+        self.index = index
+
+    def index_claim(self, claim: ExtractedClaim) -> None:
+        if claim.review_status.value != "approved":
+            self.index.delete(claim.id)
+            return
+        vector = self.embeddings.embed([claim_document(claim)])[0]
+        self.index.upsert(claim.id, vector)
+
+    def remove_claim(self, claim_id: str) -> None:
+        self.index.delete(claim_id)
+
+    def search_ids(self, query: str, limit: int = 20) -> list[str]:
+        normalized = query.strip()
+        if len(normalized) < 2:
+            raise ValueError("Semantic query must contain at least 2 characters")
+        vector = self.embeddings.embed([normalized])[0]
+        return self.index.search(vector, limit)
+
+
+def build_semantic_service() -> SemanticKnowledgeService:
+    return SemanticKnowledgeService(FastEmbedProvider(), MilvusVectorIndex())
