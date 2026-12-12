@@ -217,3 +217,64 @@ class MenuItemVariantCreate(BaseModel):
     availability: str = "unknown"
     attributes: dict[str, Any] = Field(default_factory=dict)
     source_observation_id: str | None = None
+
+
+
+class MenuUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=240)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    valid_from: datetime | None = None
+    valid_until: datetime | None = None
+    status: str | None = None
+    source_observation_id: str | None = None
+
+
+class MenuItemUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=240)
+    description: str | None = None
+    category: str | None = None
+    price_minor: int | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    availability: str | None = None
+    attributes: dict[str, Any] | None = None
+    source_observation_id: str | None = None
+
+
+class MenuItemVariantUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=180)
+    price_minor: int | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    availability: str | None = None
+    attributes: dict[str, Any] | None = None
+    source_observation_id: str | None = None
+
+
+class ContactPointUpdate(BaseModel):
+    channel: str | None = Field(default=None, min_length=2, max_length=30)
+    value: str | None = Field(default=None, min_length=1, max_length=500)
+    label: str | None = None
+    is_primary: bool | None = None
+    source_observation_id: str | None = None
+    status: str | None = None
+
+
+class BookingCapabilityUpdate(BaseModel):
+    channel: str | None = Field(default=None, min_length=2, max_length=30)
+    booking_url: HttpUrl | None = None
+    instructions: str | None = None
+    capability_status: Literal[
+        "discovered", "inspected", "preparable", "submitted", "confirmed"
+    ] | None = None
+    source_observation_id: str | None = None
+
+
+class EventUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    description: str | None = None
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    venue_entity_id: str | None = None
+    price_minor: int | None = Field(default=None, ge=0)
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    source_observation_id: str | None = None
+    status: str | None = None
