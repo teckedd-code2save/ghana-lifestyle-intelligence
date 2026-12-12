@@ -1,5 +1,7 @@
 from datetime import datetime, timezone
 import logging
+import re
+import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import String, cast, or_, select
@@ -17,6 +19,8 @@ from lifestyle_intelligence.models import (
     ReviewStatus,
     RunStatus,
     SourceObservation,
+    KnowledgeEntity, KnowledgeRelationship, EntityClaimLink,
+    Menu, MenuItem, ContactPoint, BookingCapability, LifestyleEvent,
 )
 from lifestyle_intelligence.schemas import (
     ClaimReview,
@@ -28,6 +32,9 @@ from lifestyle_intelligence.schemas import (
     RunRead,
     SourceObservationCreate,
     SourceObservationRead,
+    EntityCreate, EntityRead, RelationshipCreate, RelationshipRead,
+    EntityClaimLinkCreate, MenuCreate, MenuItemCreate, ContactPointCreate,
+    BookingCapabilityCreate, EventCreate,
 )
 
 router = APIRouter(prefix="/api")
@@ -250,3 +257,239 @@ def semantic_search_approved_knowledge(
     ).all()
     by_id = {claim.id: claim for claim in claims}
     return [_claim_response(by_id[claim_id]) for claim_id in claim_ids if claim_id in by_id]
+
+
+
+def _normalize_entity_name(value: str) -> str:
+    normalized = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", " ", normalized.casefold()).strip()
+
+
+def _require_entity(session: Session, entity_id: str) -> KnowledgeEntity:
+    entity = session.get(KnowledgeEntity, entity_id)
+    if entity is None:
+        raise HTTPException(status_code=404, detail="Knowledge entity not found")
+    return entity
+
+
+def _require_observation(session: Session, observation_id: str | None) -> None:
+    if observation_id and session.get(SourceObservation, observation_id) is None:
+        raise HTTPException(status_code=404, detail="Source observation not found")
+
+
+@router.post("/entities", response_model=EntityRead, status_code=201)
+def create_entity(payload: EntityCreate, session: Session = Depends(get_session)):
+    if payload.parent_id:
+        _require_entity(session, payload.parent_id)
+    normalized = _normalize_entity_name(payload.canonical_name)
+    if not normalized:
+        raise HTTPException(status_code=422, detail="Entity name has no searchable characters")
+    existing = session.scalar(
+        select(KnowledgeEntity).where(
+            KnowledgeEntity.entity_type == payload.entity_type,
+            KnowledgeEntity.normalized_name == normalized,
+            KnowledgeEntity.parent_id == payload.parent_id,
+        )
+    )
+    if existing:
+        raise HTTPException(status_code=409, detail={"message": "Possible duplicate entity", "entity_id": existing.id})
+    entity = KnowledgeEntity(**payload.model_dump(), normalized_name=normalized)
+    session.add(entity)
+    session.commit()
+    session.refresh(entity)
+    return entity
+
+
+@router.get("/entities", response_model=list[EntityRead])
+def list_entities(
+    entity_type: str | None = None,
+    q: str | None = Query(default=None, max_length=160),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    session: Session = Depends(get_session),
+):
+    statement = select(KnowledgeEntity).where(KnowledgeEntity.status == "active")
+    if entity_type:
+        statement = statement.where(KnowledgeEntity.entity_type == entity_type)
+    if q and q.strip():
+        statement = statement.where(KnowledgeEntity.normalized_name.ilike(f"%{_normalize_entity_name(q)}%"))
+    return list(session.scalars(statement.order_by(KnowledgeEntity.canonical_name).limit(limit).offset(offset)))
+
+
+@router.get("/entities/{entity_id}", response_model=EntityRead)
+def get_entity(entity_id: str, session: Session = Depends(get_session)):
+    return _require_entity(session, entity_id)
+
+
+@router.get("/entities/{entity_id}/graph")
+def get_entity_graph(entity_id: str, session: Session = Depends(get_session)):
+    entity = _require_entity(session, entity_id)
+    relationships = session.scalars(
+        select(KnowledgeRelationship).where(
+            or_(
+                KnowledgeRelationship.source_entity_id == entity_id,
+                KnowledgeRelationship.target_entity_id == entity_id,
+            )
+        )
+    ).all()
+    menus = session.scalars(select(Menu).where(Menu.entity_id == entity_id)).all()
+    contacts = session.scalars(select(ContactPoint).where(ContactPoint.entity_id == entity_id)).all()
+    bookings = session.scalars(select(BookingCapability).where(BookingCapability.entity_id == entity_id)).all()
+    events = session.scalars(select(LifestyleEvent).where(
+        or_(LifestyleEvent.entity_id == entity_id, LifestyleEvent.venue_entity_id == entity_id)
+    )).all()
+    menu_ids = [menu.id for menu in menus]
+    items = session.scalars(select(MenuItem).where(MenuItem.menu_id.in_(menu_ids))).all() if menu_ids else []
+    return {
+        "entity": EntityRead.model_validate(entity).model_dump(mode="json"),
+        "relationships": [RelationshipRead.model_validate(item).model_dump(mode="json") for item in relationships],
+        "menus": [
+            {"id": menu.id, "title": menu.title, "currency": menu.currency, "status": menu.status,
+             "items": [{"id": item.id, "name": item.name, "description": item.description,
+                        "category": item.category, "price_minor": item.price_minor,
+                        "currency": item.currency, "availability": item.availability,
+                        "attributes": item.attributes, "observed_at": item.observed_at.isoformat()}
+                       for item in items if item.menu_id == menu.id]}
+            for menu in menus
+        ],
+        "contacts": [{"id": item.id, "channel": item.channel, "value": item.value,
+                      "label": item.label, "is_primary": item.is_primary,
+                      "status": item.status, "observed_at": item.observed_at.isoformat()}
+                     for item in contacts],
+        "booking_capabilities": [{"id": item.id, "channel": item.channel,
+                                  "booking_url": item.booking_url, "instructions": item.instructions,
+                                  "status": item.capability_status, "observed_at": item.observed_at.isoformat()}
+                                 for item in bookings],
+        "events": [{"id": item.id, "title": item.title, "description": item.description,
+                    "starts_at": item.starts_at.isoformat() if item.starts_at else None,
+                    "ends_at": item.ends_at.isoformat() if item.ends_at else None,
+                    "price_minor": item.price_minor, "currency": item.currency,
+                    "status": item.status}
+                   for item in events],
+    }
+
+
+@router.post("/relationships", response_model=RelationshipRead, status_code=201)
+def create_relationship(payload: RelationshipCreate, session: Session = Depends(get_session)):
+    _require_entity(session, payload.source_entity_id)
+    _require_entity(session, payload.target_entity_id)
+    if payload.source_entity_id == payload.target_entity_id:
+        raise HTTPException(status_code=422, detail="An entity cannot relate to itself")
+    _require_observation(session, payload.source_observation_id)
+    relation = KnowledgeRelationship(**payload.model_dump())
+    session.add(relation)
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        existing = session.scalar(select(KnowledgeRelationship).where(
+            KnowledgeRelationship.source_entity_id == payload.source_entity_id,
+            KnowledgeRelationship.target_entity_id == payload.target_entity_id,
+            KnowledgeRelationship.relation_type == payload.relation_type,
+        ))
+        if existing:
+            return existing
+        raise
+    session.refresh(relation)
+    return relation
+
+
+@router.post("/entities/{entity_id}/claims", status_code=201)
+def link_claim_to_entity(entity_id: str, payload: EntityClaimLinkCreate, session: Session = Depends(get_session)):
+    _require_entity(session, entity_id)
+    if entity_id != payload.entity_id:
+        raise HTTPException(status_code=422, detail="Entity ID in path and body must match")
+    claim = session.get(ExtractedClaim, payload.claim_id)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found")
+    link = EntityClaimLink(entity_id=entity_id, claim_id=payload.claim_id)
+    session.add(link)
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        existing = session.scalar(select(EntityClaimLink).where(
+            EntityClaimLink.entity_id == entity_id, EntityClaimLink.claim_id == payload.claim_id
+        ))
+        if existing:
+            return {"id": existing.id, "entity_id": entity_id, "claim_id": payload.claim_id}
+        raise
+    session.refresh(link)
+    return {"id": link.id, "entity_id": link.entity_id, "claim_id": link.claim_id}
+
+
+@router.post("/entities/{entity_id}/menus", status_code=201)
+def create_menu(entity_id: str, payload: MenuCreate, session: Session = Depends(get_session)):
+    _require_entity(session, entity_id)
+    if entity_id != payload.entity_id:
+        raise HTTPException(status_code=422, detail="Entity ID in path and body must match")
+    _require_observation(session, payload.source_observation_id)
+    menu = Menu(**payload.model_dump())
+    session.add(menu)
+    session.commit()
+    session.refresh(menu)
+    return {"id": menu.id, "entity_id": menu.entity_id, "title": menu.title, "currency": menu.currency,
+            "status": menu.status, "source_observation_id": menu.source_observation_id}
+
+
+@router.post("/menus/{menu_id}/items", status_code=201)
+def create_menu_item(menu_id: str, payload: MenuItemCreate, session: Session = Depends(get_session)):
+    menu = session.get(Menu, menu_id)
+    if menu is None:
+        raise HTTPException(status_code=404, detail="Menu not found")
+    _require_observation(session, payload.source_observation_id)
+    item = MenuItem(menu_id=menu_id, **payload.model_dump())
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    return {"id": item.id, "menu_id": item.menu_id, "name": item.name, "description": item.description,
+            "category": item.category, "price_minor": item.price_minor, "currency": item.currency,
+            "availability": item.availability, "attributes": item.attributes,
+            "source_observation_id": item.source_observation_id, "observed_at": item.observed_at}
+
+
+@router.post("/entities/{entity_id}/contacts", status_code=201)
+def create_contact(entity_id: str, payload: ContactPointCreate, session: Session = Depends(get_session)):
+    _require_entity(session, entity_id)
+    _require_observation(session, payload.source_observation_id)
+    contact = ContactPoint(entity_id=entity_id, **payload.model_dump())
+    session.add(contact)
+    session.commit()
+    session.refresh(contact)
+    return {"id": contact.id, "entity_id": contact.entity_id, "channel": contact.channel,
+            "value": contact.value, "label": contact.label, "is_primary": contact.is_primary,
+            "status": contact.status, "observed_at": contact.observed_at}
+
+
+@router.post("/entities/{entity_id}/booking-capabilities", status_code=201)
+def create_booking_capability(entity_id: str, payload: BookingCapabilityCreate, session: Session = Depends(get_session)):
+    _require_entity(session, entity_id)
+    _require_observation(session, payload.source_observation_id)
+    data = payload.model_dump()
+    if data["booking_url"] is not None:
+        data["booking_url"] = str(data["booking_url"])
+    capability = BookingCapability(entity_id=entity_id, **data)
+    session.add(capability)
+    session.commit()
+    session.refresh(capability)
+    return {"id": capability.id, "entity_id": capability.entity_id, "channel": capability.channel,
+            "booking_url": capability.booking_url, "instructions": capability.instructions,
+            "capability_status": capability.capability_status, "observed_at": capability.observed_at}
+
+
+@router.post("/entities/{entity_id}/events", status_code=201)
+def create_event(entity_id: str, payload: EventCreate, session: Session = Depends(get_session)):
+    _require_entity(session, entity_id)
+    if payload.venue_entity_id:
+        _require_entity(session, payload.venue_entity_id)
+    if payload.starts_at and payload.ends_at and payload.ends_at <= payload.starts_at:
+        raise HTTPException(status_code=422, detail="Event end must be after event start")
+    _require_observation(session, payload.source_observation_id)
+    event = LifestyleEvent(entity_id=entity_id, **payload.model_dump())
+    session.add(event)
+    session.commit()
+    session.refresh(event)
+    return {"id": event.id, "entity_id": event.entity_id, "title": event.title,
+            "venue_entity_id": event.venue_entity_id, "starts_at": event.starts_at,
+            "ends_at": event.ends_at, "price_minor": event.price_minor,
+            "currency": event.currency, "status": event.status}
