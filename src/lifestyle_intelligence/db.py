@@ -35,3 +35,15 @@ def init_db() -> None:
                     "ALTER TABLE knowledge_index_jobs "
                     "ALTER COLUMN claim_id TYPE VARCHAR(80)"
                 )
+    if "knowledge_entities" in inspector.get_table_names():
+        entity_columns = {column["name"] for column in inspector.get_columns("knowledge_entities")}
+        if "merged_into_id" not in entity_columns:
+            with engine.begin() as connection:
+                connection.exec_driver_sql(
+                    "ALTER TABLE knowledge_entities ADD COLUMN merged_into_id VARCHAR(36)"
+                )
+        if "merged_at" not in entity_columns:
+            with engine.begin() as connection:
+                connection.exec_driver_sql(
+                    "ALTER TABLE knowledge_entities ADD COLUMN merged_at TIMESTAMP"
+                )
