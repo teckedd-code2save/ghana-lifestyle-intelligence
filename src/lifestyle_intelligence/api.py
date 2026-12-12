@@ -325,6 +325,23 @@ def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
             "category":item.category,"price_minor":item.price_minor,"currency":item.currency,
             "availability":item.availability,"menu":{"id":menu.id,"title":menu.title,"status":menu.status},
             "entity":EntityRead.model_validate(entity).model_dump(mode="json"),"observed_at":item.observed_at.isoformat()})
+    variant_stmt=select(MenuItemVariant,MenuItem,Menu,KnowledgeEntity).join(
+        MenuItem,MenuItemVariant.menu_item_id==MenuItem.id).join(
+        Menu,MenuItem.menu_id==Menu.id).join(KnowledgeEntity,Menu.entity_id==KnowledgeEntity.id).where(
+        KnowledgeEntity.status=="active",or_(MenuItemVariant.name.ilike(term),
+        MenuItem.name.ilike(term),cast(MenuItemVariant.attributes,String).ilike(term)))
+    if city: variant_stmt=variant_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{city}%"))
+    if area: variant_stmt=variant_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{area}%"))
+    if min_price_minor is not None: variant_stmt=variant_stmt.where(MenuItemVariant.price_minor>=min_price_minor)
+    if max_price_minor is not None: variant_stmt=variant_stmt.where(MenuItemVariant.price_minor<=max_price_minor)
+    if currency: variant_stmt=variant_stmt.where(MenuItemVariant.currency==currency)
+    if entity_type: variant_stmt=variant_stmt.where(KnowledgeEntity.entity_type==entity_type)
+    for rank,(variant,item,menu,entity) in enumerate(session.execute(variant_stmt.limit(limit*2)).all(),1):
+        add("menu_variant",variant.id,"structured",rank,{"id":variant.id,"name":variant.name,
+            "price_minor":variant.price_minor,"currency":variant.currency,"availability":variant.availability,
+            "attributes":variant.attributes,"menu_item":{"id":item.id,"name":item.name},
+            "menu":{"id":menu.id,"title":menu.title},"entity":EntityRead.model_validate(entity).model_dump(mode="json"),
+            "observed_at":variant.observed_at.isoformat()})
     venue_alias=aliased(KnowledgeEntity)
     event_stmt=select(LifestyleEvent,KnowledgeEntity,venue_alias).join(
         KnowledgeEntity,LifestyleEvent.entity_id==KnowledgeEntity.id

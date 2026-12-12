@@ -169,7 +169,7 @@ async function searchKnowledge(){
    out+='<div class="run"><strong>'+escapeHtml(title)+'</strong> <span class="tag">'+escapeHtml(item.kind)+'</span> <span class="muted">'+escapeHtml((item.retrieval_sources||[]).join(" + "))+'</span><p>'+escapeHtml(String(summary).slice(0,520))+'</p>';
    if(r.source_url)out+='<p><a href="'+escapeHtml(r.source_url)+'" target="_blank" rel="noopener noreferrer">Evidence source ↗</a></p>';
    if(item.kind==="entity")out+='<p><a href="/api/entities/'+encodeURIComponent(item.id)+'/graph" target="_blank" rel="noopener noreferrer">Open entity graph ↗</a></p>';
-   if(item.kind==="menu_item"&&r.price_minor!==null&&r.price_minor!==undefined)out+='<p>Listed price: '+(r.currency||"GHS")+' '+(r.price_minor/100).toFixed(2)+'</p>';
+   if((item.kind==="menu_item"||item.kind==="menu_variant")&&r.price_minor!==null&&r.price_minor!==undefined)out+='<p>Listed price: '+(r.currency||"GHS")+' '+(r.price_minor/100).toFixed(2)+'</p>';
    if(item.kind==="event"&&r.starts_at)out+='<p>Starts: '+escapeHtml(r.starts_at)+'</p>';
    out+='</div>';
   }
