@@ -122,7 +122,8 @@ class KnowledgeIndexJobStatus(str, enum.Enum):
 class KnowledgeIndexJob(Base):
     __tablename__ = "knowledge_index_jobs"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    claim_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
+    claim_id: Mapped[str] = mapped_column(String(80), nullable=False, index=True)
+    record_type: Mapped[str] = mapped_column(String(20), default="claim", nullable=False)
     operation: Mapped[KnowledgeIndexOperation] = mapped_column(Enum(KnowledgeIndexOperation), nullable=False)
     status: Mapped[KnowledgeIndexJobStatus] = mapped_column(
         Enum(KnowledgeIndexJobStatus), default=KnowledgeIndexJobStatus.queued, index=True
