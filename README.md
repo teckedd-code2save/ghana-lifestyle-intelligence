@@ -25,7 +25,8 @@ docker compose --profile vector up --build -d
 ```
 
 - Workspace: http://localhost:8000
-- Research worker: separate `researcher` container processes research and semantic-index jobs\n- Milvus: enabled by the `vector` profile; the first semantic query downloads the configured FastEmbed model if it is not cached
+- Research worker: separate `researcher` container processes research and semantic-index jobs
+- Milvus: enabled by the `vector` profile; the first semantic query downloads the configured FastEmbed model if it is not cached
 - API documentation: http://localhost:8000/docs
 - Health: http://localhost:8000/health
 
@@ -43,7 +44,15 @@ Delete local database data only when deliberately resetting the environment:
 docker compose down -v
 ```
 
-After starting the vector profile, backfill claims that were approved before semantic indexing was added:\n\n```bash\ndocker compose exec researcher python -m lifestyle_intelligence.semantic_reindex\n```\n\nThe researcher worker consumes the queued index jobs. Query with `GET /api/knowledge/semantic-search?q=...`.\n\n## Architecture
+After starting the vector profile, backfill claims that were approved before semantic indexing was added:
+
+```bash
+docker compose exec researcher python -m lifestyle_intelligence.semantic_reindex
+```
+
+The researcher worker consumes the queued index jobs. Query with `GET /api/knowledge/semantic-search?q=...`.
+
+## Architecture
 
 See:
 - [System architecture](docs/architecture.md)
@@ -69,6 +78,7 @@ No production host, cloud, domain or paid acquisition provider is selected by th
 - Preserve source observations, extracted claims and approved canonical facts as distinct records.
 - Preserve actionable booking paths, channels, form requirements and inspection state, not merely URLs.
 - Do not infer current prices or availability from old listings.
-- PostgreSQL is authoritative; vector search is a derived projection.\n- Semantic retrieval indexes approved claims only; vector metadata never replaces canonical records or source evidence.
+- PostgreSQL is authoritative; vector search is a derived projection.
+- Semantic retrieval indexes approved claims only; vector metadata never replaces canonical records or source evidence.
 - No paid acquisition provider is a core dependency.
 - Never submit a booking, order or message without explicit user approval.
