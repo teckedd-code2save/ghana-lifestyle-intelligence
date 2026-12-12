@@ -50,6 +50,13 @@ def test_canonical_entity_graph_preserves_branch_menu_contact_booking_and_event(
             "availability": "unknown",
         })
         assert item.status_code == 201, item.text
+        variant = client.post(f"/api/menu-items/{item.json()['id']}/variants", json={
+            "name": "Large",
+            "price_minor": 6000,
+            "currency": "GHS",
+            "availability": "unknown",
+        })
+        assert variant.status_code == 201, variant.text
 
         contact = client.post(f"/api/entities/{branch['id']}/contacts", json={
             "channel": "phone",
@@ -78,6 +85,8 @@ def test_canonical_entity_graph_preserves_branch_menu_contact_booking_and_event(
         assert body["entity"]["parent_id"] == venue["id"]
         assert body["menus"][0]["items"][0]["name"] == "Waakye"
         assert body["menus"][0]["items"][0]["price_minor"] == 4500
+        assert body["menus"][0]["items"][0]["variants"][0]["name"] == "Large"
+        assert body["menus"][0]["items"][0]["variants"][0]["price_minor"] == 6000
         assert body["contacts"][0]["channel"] == "phone"
         assert body["booking_capabilities"][0]["status"] == "discovered"
         assert body["events"][0]["title"] == "Friday live music"
