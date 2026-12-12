@@ -21,8 +21,15 @@ The current vertical slice performs live public-web discovery, persists source-b
 Requirements: Docker Engine and Docker Compose.
 
 ```bash
-docker compose --profile vector up --build -d
+docker compose --profile vector up --build -d --wait
+docker compose exec -T app python -m lifestyle_intelligence.ghana
 ```
+
+Open [the workspace](http://localhost:8000) and choose **Explore**. Search for “a place to listen to a live band” in Accra or enter “jollof” with Osu and a maximum listed price of GH₵160. The first model download takes time. Use **Coverage** to check the index queue.
+
+The second command imports a dated, repeatable Ghana inventory. It adds 24 source-listed places from 18 URLs and eight published weekly specials. The places are searchable in the local workspace. Profile claims await a person’s decision in **Review**. Prices exclude taxes and levies and have no guarantee of availability. Rejecting an imported profile archives its listing. Re-importing preserves prior decisions. Use **Research** to collect new source candidates. Keep the workspace local because its administrative actions have no authentication.
+
+[Mobile view](docs/workspace-mobile.png) · [Desktop view](docs/workspace-desktop.png)
 
 - Workspace: http://localhost:8000
 - Research worker: separate `researcher` container processes research and semantic-index jobs

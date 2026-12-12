@@ -1,3 +1,9 @@
+# Standalone validation
+
+Run `bash validation/standalone.sh` from an isolated checkout with Docker Compose and Python 3.11+. Leave ports 18080, 19530 and 9091 free. This builds the service images, runs real PostgreSQL and Milvus with etcd and MinIO, exercises equal-count drift and withdrawal, then imports the Ghana inventory twice. A separate worker must drain the queue. The script checks live HTTP semantic and budget searches and exact vector membership before and after recreating containers with retained volumes. It removes only the uniquely named validation project and its volumes on exit.
+
+To include the browser checks, install Python Playwright and set `VALIDATION_BROWSER` to your Chrome executable before running the script. CI runs these checks, including a temporary approval in the disposable database. No production credentials are required.
+
 # Reproduce the readiness checks
 
 Use a disposable checkout on x86-64 Linux with Python 3.12 as a non-root user. Install Tesseract with English data, Poppler utilities and DejaVu Sans for the OCR cases. The local runner starts PostgreSQL and Milvus Lite on temporary loopback ports. Use an isolated machine because the temporary servers trust local clients. The first run fetches the embedding model.

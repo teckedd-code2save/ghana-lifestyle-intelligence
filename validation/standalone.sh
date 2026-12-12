@@ -27,3 +27,6 @@ compose down
 compose up -d --wait --wait-timeout 240
 python validation/check_inventory.py
 compose exec -T researcher python -m lifestyle_intelligence.reconcile
+if [ -n "${VALIDATION_BROWSER:-}" ]; then
+  python validation/workspace.py
+fi

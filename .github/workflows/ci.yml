@@ -3,6 +3,8 @@ on:
   push:
     branches: [main, "feat/**"]
   pull_request:
+permissions:
+  contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -12,9 +14,23 @@ jobs:
         with:
           python-version: "3.11"
       - run: pip install -e ".[dev]"
-      - run: pytest
-      - run: docker compose config -q
-      - run: docker build -t ghana-lifestyle-intelligence:test .
-      - name: Validate PostgreSQL and Milvus standalone
-        timeout-minutes: 15
-        run: bash validation/standalone.sh
+      - name: Install OCR dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng poppler-utils fonts-dejavu-core
+      - run: pytest -rs
+      - run: docker compose --profile vector config -q
+  standalone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install playwright
+      - name: Build containers and check retrieval, persistence and browser flows
+        run: |
+          export VALIDATION_BROWSER="$(command -v google-chrome)"
+          test -x "$VALIDATION_BROWSER"
+          bash validation/standalone.sh

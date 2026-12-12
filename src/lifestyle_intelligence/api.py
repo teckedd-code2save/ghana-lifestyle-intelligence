@@ -178,7 +178,7 @@ def claim_entity_candidates(
     candidates = session.scalars(select(KnowledgeEntity).where(
         KnowledgeEntity.status == "active",
         KnowledgeEntity.id.not_in(linked_ids) if linked_ids else True,
-        KnowledgeEntity.entity_type.in_(["venue", "branch", "attraction", "organizer"]),
+        KnowledgeEntity.entity_type.in_(["venue", "branch", "attraction", "organizer", "restaurant", "museum", "nature", "heritage"]),
     )).all()
     aliases = session.scalars(select(EntityAlias).where(
         EntityAlias.entity_id.in_([item.id for item in candidates])
