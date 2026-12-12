@@ -299,6 +299,11 @@ def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
             MenuItem.price_minor <= (max_price_minor if max_price_minor is not None else 2_147_483_647))
         if currency: price_query=price_query.where(MenuItem.currency==currency)
         stmt=stmt.where(KnowledgeEntity.id.in_(price_query))
+    if starts_after is not None or starts_before is not None:
+        event_query=select(LifestyleEvent.entity_id)
+        if starts_after: event_query=event_query.where(LifestyleEvent.starts_at>=starts_after)
+        if starts_before: event_query=event_query.where(LifestyleEvent.starts_at<=starts_before)
+        stmt=stmt.where(KnowledgeEntity.id.in_(event_query))
     aliases=select(EntityAlias.entity_id).where(EntityAlias.normalized_alias.ilike(f"%{normalized}%"))
     stmt=stmt.where(or_(KnowledgeEntity.normalized_name.ilike(f"%{normalized}%"),
         KnowledgeEntity.id.in_(aliases),KnowledgeEntity.canonical_name.ilike(term),
