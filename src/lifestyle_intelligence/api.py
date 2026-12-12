@@ -20,7 +20,7 @@ from lifestyle_intelligence.models import (
     ReviewStatus,
     RunStatus,
     SourceObservation,
-    KnowledgeEntity, KnowledgeRelationship, EntityClaimLink,
+    KnowledgeEntity, KnowledgeRelationship, EntityClaimLink, EntityAlias,
     Menu, MenuItem, ContactPoint, BookingCapability, LifestyleEvent,
 )
 from lifestyle_intelligence.schemas import (
@@ -717,3 +717,119 @@ def retry_semantic_index_job(job_id: str, session: Session = Depends(get_session
     job.finished_at = None
     session.commit()
     return {"id": job.id, "status": job.status.value}
+
+
+
+@router.post("/entities/{source_id}/merge-into/{target_id}")
+def merge_entities(source_id: str, target_id: str, session: Session = Depends(get_session)):
+    """Merge a duplicate into a canonical entity while retaining the old identity as an alias."""
+    source = _require_entity(session, source_id)
+    target = _require_entity(session, target_id)
+    if source.id == target.id:
+        raise HTTPException(status_code=422, detail="An entity cannot be merged into itself")
+    if source.entity_type != target.entity_type:
+        raise HTTPException(status_code=422, detail="Only entities of the same type can be merged")
+    if source.status != "active" or target.status != "active":
+        raise HTTPException(status_code=409, detail="Both entities must be active")
+    ancestor = target
+    while ancestor.parent_id:
+        if ancestor.parent_id == source.id:
+            raise HTTPException(status_code=409, detail="Merge would create a parent cycle")
+        ancestor = session.get(KnowledgeEntity, ancestor.parent_id)
+        if ancestor is None:
+            break
+
+    now = datetime.now(timezone.utc)
+    alias_values = [source.canonical_name]
+    aliases = session.scalars(select(EntityAlias).where(EntityAlias.entity_id == source.id)).all()
+    alias_values.extend(alias.alias for alias in aliases)
+    for alias_value in dict.fromkeys(alias_values):
+        normalized_alias = _normalize_entity_name(alias_value)
+        existing_alias = session.scalar(select(EntityAlias).where(
+            EntityAlias.entity_id == target.id,
+            EntityAlias.normalized_alias == normalized_alias,
+        ))
+        if not existing_alias and normalized_alias != target.normalized_name:
+            session.add(EntityAlias(
+                entity_id=target.id,
+                alias=alias_value,
+                normalized_alias=normalized_alias,
+                source_entity_id=source.id,
+            ))
+
+    for alias in aliases:
+        session.delete(alias)
+    for child in session.scalars(select(KnowledgeEntity).where(KnowledgeEntity.parent_id == source.id)).all():
+        child.parent_id = target.id
+    for record in session.scalars(select(Menu).where(Menu.entity_id == source.id)).all():
+        record.entity_id = target.id
+    for record in session.scalars(select(ContactPoint).where(ContactPoint.entity_id == source.id)).all():
+        record.entity_id = target.id
+    for record in session.scalars(select(BookingCapability).where(BookingCapability.entity_id == source.id)).all():
+        record.entity_id = target.id
+    for record in session.scalars(select(LifestyleEvent).where(LifestyleEvent.entity_id == source.id)).all():
+        record.entity_id = target.id
+    for record in session.scalars(select(LifestyleEvent).where(LifestyleEvent.venue_entity_id == source.id)).all():
+        record.venue_entity_id = target.id
+
+    links = session.scalars(select(EntityClaimLink).where(EntityClaimLink.entity_id == source.id)).all()
+    for link in links:
+        existing = session.scalar(select(EntityClaimLink).where(
+            EntityClaimLink.entity_id == target.id,
+            EntityClaimLink.claim_id == link.claim_id,
+        ))
+        if existing:
+            session.delete(link)
+        else:
+            link.entity_id = target.id
+
+    relationships = session.scalars(select(KnowledgeRelationship).where(
+        or_(
+            KnowledgeRelationship.source_entity_id == source.id,
+            KnowledgeRelationship.target_entity_id == source.id,
+        )
+    )).all()
+    moved_relations = []
+    for relation in relationships:
+        new_source = target.id if relation.source_entity_id == source.id else relation.source_entity_id
+        new_target = target.id if relation.target_entity_id == source.id else relation.target_entity_id
+        if new_source != new_target:
+            moved_relations.append((new_source, new_target, relation.relation_type, relation.attributes,
+                                    relation.source_observation_id))
+        session.delete(relation)
+    session.flush()
+    for new_source, new_target, relation_type, attributes, observation_id in moved_relations:
+        existing = session.scalar(select(KnowledgeRelationship).where(
+            KnowledgeRelationship.source_entity_id == new_source,
+            KnowledgeRelationship.target_entity_id == new_target,
+            KnowledgeRelationship.relation_type == relation_type,
+        ))
+        if existing is None:
+            session.add(KnowledgeRelationship(
+                source_entity_id=new_source,
+                target_entity_id=new_target,
+                relation_type=relation_type,
+                attributes=attributes,
+                source_observation_id=observation_id,
+            ))
+
+    source.status = "merged"
+    source.merged_into_id = target.id
+    source.merged_at = now
+    target.updated_at = now
+    session.add(KnowledgeIndexJob(
+        claim_id=source.id, record_type="entity", operation=KnowledgeIndexOperation.delete
+    ))
+    session.add(KnowledgeIndexJob(
+        claim_id=target.id, record_type="entity", operation=KnowledgeIndexOperation.upsert
+    ))
+    session.commit()
+    return {
+        "merged_entity_id": source.id,
+        "canonical_entity_id": target.id,
+        "canonical_name": target.canonical_name,
+        "preserved_aliases": alias_values,
+        "status": "merged",
+    }
+
+
