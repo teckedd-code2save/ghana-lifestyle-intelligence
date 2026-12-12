@@ -13,7 +13,8 @@ from datetime import datetime, timezone
 from lifestyle_intelligence.db import SessionLocal, init_db
 
 from lifestyle_intelligence.models import (
-    ExtractedClaim, EntityAlias, EntityClaimLink, KnowledgeEntity, KnowledgeIndexJob, KnowledgeIndexJobStatus,\n    Menu, MenuItem, MenuItemVariant, ContactPoint, BookingCapability, LifestyleEvent, KnowledgeRelationship,
+    ExtractedClaim, EntityAlias, EntityClaimLink, KnowledgeEntity, KnowledgeIndexJob, KnowledgeIndexJobStatus,
+    Menu, MenuItem, MenuItemVariant, ContactPoint, BookingCapability, LifestyleEvent, KnowledgeRelationship,
     KnowledgeIndexOperation, ResearchRun, RunStatus, ReviewStatus,
 )
 from lifestyle_intelligence.researcher.coordinator import ResearchCoordinator
