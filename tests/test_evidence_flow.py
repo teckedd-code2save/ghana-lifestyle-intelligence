@@ -49,4 +49,4 @@ def test_observation_claim_review_and_consumer_feed():
 
         searched = client.get("/api/knowledge/search", params={"q": "waakye"})
         assert searched.status_code == 200
-        assert any(item["subject"] == "Example venue" for item in searched.json())
+        assert any(item["kind"] == "claim" and item["record"]["subject"] == "Example venue" for item in searched.json()["results"])

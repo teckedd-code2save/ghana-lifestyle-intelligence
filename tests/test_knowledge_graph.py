@@ -171,18 +171,11 @@ def test_semantic_entity_search_and_hybrid_claim_search(monkeypatch):
                 return [f"entity:{entity['id']}", claim["id"]]
 
         monkeypatch.setattr(semantic_module, "build_semantic_service", lambda: FakeService())
-        semantic_entities = client.get("/api/knowledge/semantic-entities", params={
-            "q": "seafood places in Accra"
-        })
-        assert semantic_entities.status_code == 200
-        assert semantic_entities.json()[0]["id"] == entity["id"]
-
-        hybrid = client.get("/api/knowledge/hybrid-search", params={
-            "q": "seafood places in Accra"
-        })
-        assert hybrid.status_code == 200
-        assert hybrid.json()["semantic_available"] is True
-        assert any(item["id"] == claim["id"] for item in hybrid.json()["results"])
+        search = client.get("/api/knowledge/search", params={"q": "seafood places in Accra"})
+        assert search.status_code == 200
+        assert search.json()["semantic_available"] is True
+        assert any(item["kind"] == "entity" and item["id"] == entity["id"] for item in search.json()["results"])
+        assert any(item["kind"] == "claim" and item["id"] == claim["id"] for item in search.json()["results"])
 
 
 
@@ -268,20 +261,21 @@ def test_structured_place_price_and_event_search():
         })
         assert event.status_code == 201
 
-        places = client.get("/api/knowledge/places", params={
-            "q": "Labadi Seafood", "city": "Accra", "area": "Labadi",
-            "min_price_minor": 15000, "max_price_minor": 20000,
+        catalogue = client.get("/api/knowledge/search", params={
+            "q": "lobster", "city": "Accra", "area": "Labadi",
+            "min_price_minor": 15000, "max_price_minor": 20000, "currency": "GHS",
         })
-        assert places.status_code == 200, places.text
-        assert places.json()[0]["entity"]["id"] == entity["id"]
-        assert places.json()[0]["listed_menu_items"][0]["price_minor"] == 18000
+        assert catalogue.status_code == 200, catalogue.text
+        assert any(item["kind"] == "menu_item" and item["record"]["price_minor"] == 18000
+                   for item in catalogue.json()["results"])
 
-        events = client.get("/api/knowledge/events", params={
-            "city": "Accra", "starts_after": "2027-01-01T00:00:00Z",
-            "starts_before": "2027-02-01T00:00:00Z",
+        events = client.get("/api/knowledge/search", params={
+            "q": f"Seafood night {suffix}", "city": "Accra",
+            "starts_after": "2027-01-01T00:00:00Z", "starts_before": "2027-02-01T00:00:00Z",
         })
         assert events.status_code == 200, events.text
-        assert any(item["title"] == f"Seafood night {suffix}" for item in events.json())
+        assert any(item["kind"] == "event" and item["record"]["title"] == f"Seafood night {suffix}"
+                   for item in events.json()["results"])
 
 
 

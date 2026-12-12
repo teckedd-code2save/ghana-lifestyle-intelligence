@@ -105,12 +105,9 @@ def test_semantic_search_hydrates_only_currently_approved_claims(monkeypatch):
                 return created_ids
 
         monkeypatch.setattr(semantic_module, "build_semantic_service", lambda: FakeService())
-        response = client.get(
-            "/api/knowledge/semantic-search",
-            params={"q": "places for seafood"},
-        )
+        response = client.get("/api/knowledge/search", params={"q": "places for seafood"})
         assert response.status_code == 200
-        assert [item["id"] for item in response.json()] == [created_ids[0]]
+        assert [item["id"] for item in response.json()["results"] if item["kind"] == "claim"] == [created_ids[0]]
 
 
 

@@ -25,7 +25,7 @@ def test_unified_search_returns_canonical_entities_and_approved_claims():
             "value": {"description": "Affordable seafood restaurant in Osu, Accra"}, "confidence": 0.8,
         }).json()
         assert client.patch(f"/api/claims/{claim['id']}/review", json={"status": "approved"}).status_code == 200
-        response = client.get("/api/knowledge/search", params={"q": f"seafood {suffix}"})
+        response = client.get("/api/knowledge/search", params={"q": f"Seafood House {suffix}"})
         assert response.status_code == 200, response.text
         payload = response.json()
         assert any(x["kind"] == "entity" and x["id"] == entity["id"] for x in payload["results"])

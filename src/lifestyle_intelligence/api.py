@@ -262,11 +262,20 @@ def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
     city: str | None = Query(default=None, max_length=100),
     area: str | None = Query(default=None, max_length=100),
     entity_type: str | None = Query(default=None, max_length=40),
+    min_price_minor: int | None = Query(default=None, ge=0),
+    max_price_minor: int | None = Query(default=None, ge=0),
+    currency: str | None = Query(default=None, min_length=3, max_length=3),
+    starts_after: datetime | None = None,
+    starts_before: datetime | None = None,
     limit: int = Query(default=20, ge=1, le=100),
     session: Session = Depends(get_session)):
     """One consumer search across approved evidence and canonical lifestyle knowledge."""
     query=q.strip()
     if len(query)<2: raise HTTPException(status_code=422, detail="Query must contain at least 2 non-space characters")
+    if min_price_minor is not None and max_price_minor is not None and min_price_minor > max_price_minor:
+        raise HTTPException(status_code=422, detail="Minimum price cannot exceed maximum price")
+    if starts_after and starts_before and starts_after > starts_before:
+        raise HTTPException(status_code=422, detail="Start date range is invalid")
     term=f"%{query}%"; scores={}; sources={}; records={}
     def add(kind, record_id, source, rank, record):
         key=(kind,record_id); scores[key]=scores.get(key,0.0)+1.0/(60+rank)
@@ -283,6 +292,13 @@ def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
     if entity_type: stmt=stmt.where(KnowledgeEntity.entity_type==entity_type)
     if city: stmt=stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{city}%"))
     if area: stmt=stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{area}%"))
+    if min_price_minor is not None or max_price_minor is not None:
+        price_query=select(Menu.entity_id).join(MenuItem,MenuItem.menu_id==Menu.id).where(
+            MenuItem.price_minor.is_not(None),
+            MenuItem.price_minor >= (min_price_minor if min_price_minor is not None else 0),
+            MenuItem.price_minor <= (max_price_minor if max_price_minor is not None else 2_147_483_647))
+        if currency: price_query=price_query.where(MenuItem.currency==currency)
+        stmt=stmt.where(KnowledgeEntity.id.in_(price_query))
     aliases=select(EntityAlias.entity_id).where(EntityAlias.normalized_alias.ilike(f"%{normalized}%"))
     stmt=stmt.where(or_(KnowledgeEntity.normalized_name.ilike(f"%{normalized}%"),
         KnowledgeEntity.id.in_(aliases),KnowledgeEntity.canonical_name.ilike(term),
@@ -295,6 +311,9 @@ def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
         or_(MenuItem.name.ilike(term),MenuItem.description.ilike(term),func.coalesce(MenuItem.category,"").ilike(term)))
     if city: item_stmt=item_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{city}%"))
     if area: item_stmt=item_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{area}%"))
+    if min_price_minor is not None: item_stmt=item_stmt.where(MenuItem.price_minor >= min_price_minor)
+    if max_price_minor is not None: item_stmt=item_stmt.where(MenuItem.price_minor <= max_price_minor)
+    if currency: item_stmt=item_stmt.where(MenuItem.currency==currency)
     if entity_type: item_stmt=item_stmt.where(KnowledgeEntity.entity_type==entity_type)
     for rank,(item,menu,entity) in enumerate(session.execute(item_stmt.limit(limit*2)).all(),1):
         add("menu_item",item.id,"structured",rank,{"id":item.id,"name":item.name,"description":item.description,
@@ -305,6 +324,8 @@ def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
         KnowledgeEntity.status=="active",or_(LifestyleEvent.title.ilike(term),LifestyleEvent.description.ilike(term)))
     if city: event_stmt=event_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{city}%"))
     if area: event_stmt=event_stmt.where(cast(KnowledgeEntity.location,String).ilike(f"%{area}%"))
+    if starts_after: event_stmt=event_stmt.where(LifestyleEvent.starts_at >= starts_after)
+    if starts_before: event_stmt=event_stmt.where(LifestyleEvent.starts_at <= starts_before)
     if entity_type: event_stmt=event_stmt.where(KnowledgeEntity.entity_type==entity_type)
     for rank,(event,entity) in enumerate(session.execute(event_stmt.limit(limit*2)).all(),1):
         add("event",event.id,"structured",rank,{"id":event.id,"title":event.title,"description":event.description,
