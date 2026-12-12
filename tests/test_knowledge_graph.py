@@ -110,3 +110,53 @@ def test_event_end_cannot_precede_start():
             "ends_at": "2026-12-20T19:00:00Z",
         })
         assert response.status_code == 422
+
+
+
+def test_semantic_entity_search_and_hybrid_claim_search(monkeypatch):
+    import lifestyle_intelligence.semantic as semantic_module
+
+    suffix = uuid4().hex[:8]
+    with TestClient(app) as client:
+        entity = client.post("/api/entities", json={
+            "entity_type": "venue",
+            "canonical_name": f"Coastal Kitchen {suffix}",
+            "description": "Seafood and Ghanaian dishes",
+            "location": {"city": "Accra", "area": "Labadi"},
+        }).json()
+        observation = client.post("/api/observations", json={
+            "source_url": f"https://example.org/{suffix}",
+            "title": "Coastal Kitchen menu",
+            "excerpt": "Seafood menu",
+        }).json()
+        claim = client.post(f"/api/observations/{observation['id']}/claims", json={
+            "subject": f"Coastal Kitchen {suffix}",
+            "claim_type": "menu_description",
+            "value": {"dishes": ["grilled lobster", "banku"]},
+        }).json()
+        approved = client.patch(f"/api/claims/{claim['id']}/review", json={
+            "status": "approved"
+        })
+        assert approved.status_code == 200
+        linked = client.post(f"/api/entities/{entity['id']}/claims", json={
+            "entity_id": entity["id"], "claim_id": claim["id"]
+        })
+        assert linked.status_code == 201, linked.text
+
+        class FakeService:
+            def search_ids(self, query, limit):
+                return [f"entity:{entity['id']}", claim["id"]]
+
+        monkeypatch.setattr(semantic_module, "build_semantic_service", lambda: FakeService())
+        semantic_entities = client.get("/api/knowledge/semantic-entities", params={
+            "q": "seafood places in Accra"
+        })
+        assert semantic_entities.status_code == 200
+        assert semantic_entities.json()[0]["id"] == entity["id"]
+
+        hybrid = client.get("/api/knowledge/hybrid-search", params={
+            "q": "seafood places in Accra"
+        })
+        assert hybrid.status_code == 200
+        assert hybrid.json()["semantic_available"] is True
+        assert any(item["id"] == claim["id"] for item in hybrid.json()["results"])
