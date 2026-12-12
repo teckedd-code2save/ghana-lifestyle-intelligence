@@ -35,7 +35,16 @@ The live-research branch uses a separate worker process and a PostgreSQL-backed 
 
 Each inspected result is persisted as a research finding, source observation and extracted claim. Claims enter `needs_review`; only approved claims are returned by the approved knowledge feed. Search snippets are lower-confidence evidence than successfully inspected pages. A failed or blocked page is not silently represented as inspected.
 
-Run locally with `docker compose up --build -d`. Compose starts PostgreSQL, the API and the independent researcher worker. The workspace polls run status and displays source links and extracted evidence.
+Run the research-only stack with `docker compose up --build -d`. To enable semantic indexing and retrieval, start the vector profile with `docker compose --profile vector up --build -d`. The API and researcher worker use `MILVUS_URI=http://milvus:19530` inside Compose. FastEmbed downloads `BAAI/bge-small-en-v1.5` on first indexing and generates 384-dimensional CPU embeddings.
+
+## Semantic knowledge indexing and retrieval
+
+- PostgreSQL remains authoritative. Milvus stores vectors keyed by extracted-claim ID only; search results are reloaded from PostgreSQL and filtered to claims that are still approved.
+- The first embedding implementation uses FastEmbed with `BAAI/bge-small-en-v1.5` on CPU. It has no paid API dependency; the model must be downloaded and cached on first use.
+- Approving a claim creates a durable PostgreSQL index job. Rejecting a claim or returning it to review creates a removal job. The researcher worker processes these jobs independently from research runs.
+- `GET /api/knowledge/semantic-search?q=...` embeds the query, searches Milvus and returns approved claim records with their source URLs and observed timestamps.
+- The Milvus collection uses a 384-dimensional cosine vector. Changing the embedding model or dimension requires a new collection/reindex plan; do not mix vectors from different models in one collection.
+- The first version records failed index jobs after bounded retries. Automated lease recovery, dead-letter operations, bulk backfill/reindex commands, index-health reporting and relevance evaluation remain to be built.
 
 ## Known limitations
 
@@ -52,4 +61,4 @@ Run locally with `docker compose up --build -d`. Compose starts PostgreSQL, the 
 3. Add worker leases, retries, run cancellation and scheduler refresh.
 4. Add canonical entity/branch identity and normalized menu catalogues.
 5. Add robust booking capability inspection and form-field extraction.
-6. Add MCP adapters over the approved knowledge service and evaluate embeddings against real data.
+6. Add bulk semantic backfill/reindex, index-health reporting and relevance evaluation against a Ghana-focused query set.\n7. Add MCP adapters over the approved knowledge service.
