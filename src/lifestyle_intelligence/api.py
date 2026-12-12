@@ -878,3 +878,153 @@ def merge_entities(source_id: str, target_id: str, session: Session = Depends(ge
     }
 
 
+
+
+
+@router.get("/knowledge/places")
+def search_places(
+    q: str | None = Query(default=None, max_length=160),
+    entity_type: str | None = None,
+    city: str | None = Query(default=None, max_length=100),
+    area: str | None = Query(default=None, max_length=100),
+    min_price_minor: int | None = Query(default=None, ge=0),
+    max_price_minor: int | None = Query(default=None, ge=0),
+    currency: str = Query(default="GHS", min_length=3, max_length=3),
+    limit: int = Query(default=30, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    """Structured venue discovery with location and listed-menu-price filters."""
+    if min_price_minor is not None and max_price_minor is not None and min_price_minor > max_price_minor:
+        raise HTTPException(status_code=422, detail="Minimum price cannot exceed maximum price")
+    statement = select(KnowledgeEntity).where(
+        KnowledgeEntity.status == "active",
+        KnowledgeEntity.entity_type.in_([entity_type] if entity_type else ["venue", "branch"]),
+    )
+    if q and q.strip():
+        term = f"%{_normalize_entity_name(q)}%"
+        statement = statement.where(or_(
+            KnowledgeEntity.normalized_name.ilike(term),
+            KnowledgeEntity.description.ilike(f"%{q.strip()}%"),
+            cast(KnowledgeEntity.attributes, String).ilike(f"%{q.strip()}%"),
+        ))
+    if city:
+        statement = statement.where(cast(KnowledgeEntity.location, String).ilike(f"%{city}%"))
+    if area:
+        statement = statement.where(cast(KnowledgeEntity.location, String).ilike(f"%{area}%"))
+    entities = session.scalars(statement.order_by(KnowledgeEntity.canonical_name).limit(limit * 3)).all()
+    if min_price_minor is None and max_price_minor is None:
+        return [
+            {"entity": EntityRead.model_validate(entity).model_dump(mode="json"),
+             "listed_menu_items": []}
+            for entity in entities[:limit]
+        ]
+    entity_ids = [entity.id for entity in entities]
+    if not entity_ids:
+        return []
+    rows = session.execute(
+        select(Menu.entity_id, Menu.title, Menu.status, MenuItem)
+        .join(MenuItem, MenuItem.menu_id == Menu.id)
+        .where(
+            Menu.entity_id.in_(entity_ids),
+            MenuItem.currency == currency,
+            MenuItem.price_minor.is_not(None),
+            MenuItem.price_minor >= (min_price_minor if min_price_minor is not None else 0),
+            MenuItem.price_minor <= (max_price_minor if max_price_minor is not None else 2_147_483_647),
+        )
+    ).all()
+    by_entity: dict[str, list[dict]] = {}
+    for entity_id, menu_title, menu_status, item in rows:
+        by_entity.setdefault(entity_id, []).append({
+            "menu_title": menu_title,
+            "menu_status": menu_status,
+            "name": item.name,
+            "price_minor": item.price_minor,
+            "currency": item.currency,
+            "availability": item.availability,
+            "observed_at": item.observed_at.isoformat(),
+            "source_observation_id": item.source_observation_id,
+        })
+    return [
+        {"entity": EntityRead.model_validate(entity).model_dump(mode="json"),
+         "listed_menu_items": by_entity[entity.id]}
+        for entity in entities if entity.id in by_entity
+    ][:limit]
+
+
+@router.get("/knowledge/events")
+def search_events(
+    city: str | None = Query(default=None, max_length=100),
+    area: str | None = Query(default=None, max_length=100),
+    starts_after: datetime | None = None,
+    starts_before: datetime | None = None,
+    limit: int = Query(default=30, ge=1, le=100),
+    session: Session = Depends(get_session),
+):
+    statement = (
+        select(LifestyleEvent, KnowledgeEntity)
+        .join(KnowledgeEntity, LifestyleEvent.entity_id == KnowledgeEntity.id)
+        .where(KnowledgeEntity.status == "active")
+    )
+    if starts_after:
+        statement = statement.where(LifestyleEvent.starts_at >= starts_after)
+    if starts_before:
+        statement = statement.where(LifestyleEvent.starts_at <= starts_before)
+    if city:
+        statement = statement.where(cast(KnowledgeEntity.location, String).ilike(f"%{city}%"))
+    if area:
+        statement = statement.where(cast(KnowledgeEntity.location, String).ilike(f"%{area}%"))
+    rows = session.execute(statement.order_by(LifestyleEvent.starts_at).limit(limit)).all()
+    return [
+        {
+            "id": event.id,
+            "title": event.title,
+            "description": event.description,
+            "starts_at": event.starts_at,
+            "ends_at": event.ends_at,
+            "entity": EntityRead.model_validate(entity).model_dump(mode="json"),
+            "venue_entity_id": event.venue_entity_id,
+            "price_minor": event.price_minor,
+            "currency": event.currency,
+            "status": event.status,
+            "observed_at": event.observed_at,
+            "source_observation_id": event.source_observation_id,
+        }
+        for event, entity in rows
+    ]
+
+
+@router.get("/sources/{observation_id}/freshness")
+def source_freshness(observation_id: str, session: Session = Depends(get_session)):
+    observation = session.get(SourceObservation, observation_id)
+    if observation is None:
+        raise HTTPException(status_code=404, detail="Source observation not found")
+    claims = session.scalars(select(ExtractedClaim).where(
+        ExtractedClaim.observation_id == observation_id
+    )).all()
+    menus = session.scalars(select(Menu).where(Menu.source_observation_id == observation_id)).all()
+    items = session.scalars(select(MenuItem).where(
+        MenuItem.source_observation_id == observation_id
+    )).all()
+    contacts = session.scalars(select(ContactPoint).where(
+        ContactPoint.source_observation_id == observation_id
+    )).all()
+    bookings = session.scalars(select(BookingCapability).where(
+        BookingCapability.source_observation_id == observation_id
+    )).all()
+    return {
+        "source_url": observation.source_url,
+        "observed_at": observation.observed_at,
+        "captured_at": observation.captured_at,
+        "content_hash": observation.content_hash,
+        "claims": [{"id": item.id, "type": item.claim_type, "review_status": item.review_status.value}
+                   for item in claims],
+        "menus": [{"id": item.id, "title": item.title, "status": item.status} for item in menus],
+        "menu_items": [{"id": item.id, "name": item.name, "observed_at": item.observed_at}
+                       for item in items],
+        "contacts": [{"id": item.id, "channel": item.channel, "status": item.status}
+                     for item in contacts],
+        "booking_capabilities": [{"id": item.id, "channel": item.channel,
+                                  "status": item.capability_status} for item in bookings],
+    }
+
+
