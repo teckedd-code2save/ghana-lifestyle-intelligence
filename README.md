@@ -61,7 +61,7 @@ See:
 - [Deployment and distribution](docs/deployment-and-distribution.md)
 - [Consumer integration contract](docs/consumer-integration.md)
 
-PostgreSQL remains the canonical store. Milvus is a derived index using 384-dimensional `BAAI/bge-small-en-v1.5` embeddings generated locally by FastEmbed. Claim approval and entity changes enqueue durable index jobs. Search returns candidate IDs from Milvus, then fetches current approved claims or active canonical entities from PostgreSQL. Hybrid search uses reciprocal-rank fusion. Milvus remains replaceable and must be evaluated against pgvector with a Ghana-focused relevance set before becoming mandatory. Source documents and media are stored separately from vector records.
+PostgreSQL remains the canonical store. Milvus is a derived index using 384-dimensional `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` embeddings generated locally by FastEmbed. Claim approval and entity changes enqueue durable index jobs. Search returns candidate IDs from Milvus, then fetches current approved claims or active canonical entities from PostgreSQL. Hybrid search uses reciprocal-rank fusion. Milvus remains replaceable and must be evaluated against pgvector with a Ghana-focused relevance set before becoming mandatory. Source documents and media are stored separately from vector records.
 
 ## Deployment and distribution
 
