@@ -417,6 +417,9 @@ def link_claim_to_entity(entity_id: str, payload: EntityClaimLinkCreate, session
         raise HTTPException(status_code=404, detail="Claim not found")
     link = EntityClaimLink(entity_id=entity_id, claim_id=payload.claim_id)
     session.add(link)
+    session.add(KnowledgeIndexJob(
+        claim_id=entity_id, record_type="entity", operation=KnowledgeIndexOperation.upsert
+    ))
     try:
         session.commit()
     except Exception:
