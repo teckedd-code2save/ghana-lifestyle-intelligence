@@ -6,18 +6,18 @@
 - **Lifestyle Agent** consumes that maintained knowledge for discovery and planning.
 - **Curation workspace** lets people verify, correct and flag information.
 
-The Agent Researcher is a standalone knowledge service. Consumers integrate through REST and MCP contracts, not direct database or vector-store access.
+The Agent Researcher is a standalone knowledge service. Consumers integrate through REST and a planned MCP adapter, not direct database or vector-store access.
 
 ## Runtime architecture
 
 Start as a modular application, not a fleet of microservices.
 
 - PostgreSQL is canonical for research goals/runs, source observations, extracted claims, entities, branches, catalogues, booking capabilities, event schedules, verification, freshness and audit history.
-- PostGIS and pg_trgm support geographic matching and duplicate candidates.
-- Source documents and downloaded media live in durable object/file storage; PostgreSQL stores metadata and references.
-- Milvus is a candidate derived semantic index. Benchmark it against pgvector using the expected search workload before making it mandatory. Vector rows carry canonical IDs and revisions.
+- PostGIS and pg_trgm are proposed for geographic matching and duplicate candidates.
+- Operator-imported PDFs and images live in a content-addressed directory. PostgreSQL stores metadata and reviewable transcripts. Managed object storage is pending.
+- Milvus is a candidate derived semantic index. Benchmark it against pgvector using the expected search workload before making it mandatory. Vector rows carry canonical IDs. Revision tracking is pending.
 - A PostgreSQL-backed worker queue handles long-running research and refresh jobs. Workers claim jobs with row locking, retries and idempotency.
-- A scheduler enqueues work due under field-level freshness policies. It does not crawl all sources on every scheduler tick.
+- A planned scheduler will enqueue work due under field-level freshness policies. It does not crawl all sources on every scheduler tick.
 
 ## Research lifecycle
 
@@ -37,11 +37,11 @@ Source observations, AI-extracted claims and approved canonical facts are separa
 - The human workspace handles goal management and curation.
 - Broader exports/public distribution require source licensing, media rights, privacy and abuse review.
 
-See [deployment and distribution](deployment-and-distribution.md) and [consumer integration](consumer-integration.md).
+See [knowledge model](knowledge-model.md), [deployment and distribution](deployment-and-distribution.md) and [consumer integration](consumer-integration.md).
 
 ## Change propagation
 
-Canonical writes create transactional outbox events in the same PostgreSQL transaction. Idempotent consumers update Milvus and other derived indexes. Indexed records carry the canonical revision they represent. Reconciliation detects missed or stale projections.
+Claim review and entity mutations enqueue semantic index jobs in the same PostgreSQL transaction. Idempotent workers update Milvus. PostgreSQL records remain authoritative and search hydrates IDs from the current approved/active records. The reconcile CLI compares IDs and queues missing or extra records for repair. Per-revision drift detection remains future work.
 
 ## Deployment constraints
 

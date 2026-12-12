@@ -1,78 +1,209 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ghana Lifestyle Intelligence · Researcher</title>
-<style>
-:root{font-family:Inter,ui-sans-serif,system-ui,-apple-system,sans-serif;color:#17221f;background:#f5f7f4;font-synthesis:none}
-*{box-sizing:border-box}body{margin:0}.shell{max-width:1080px;margin:auto;padding:34px 22px 64px}
-header{display:flex;align-items:center;justify-content:space-between;margin-bottom:52px}.brand{font-weight:750;letter-spacing:-.04em;font-size:18px}.mark{display:inline-grid;place-items:center;background:#173e32;color:#fff;width:34px;height:34px;border-radius:11px;margin-right:10px}
-.pill{font-size:12px;border:1px solid #d8e2dc;border-radius:99px;padding:7px 11px;color:#53645b;background:#fff}
-.eyebrow{text-transform:uppercase;letter-spacing:.13em;font-size:11px;font-weight:750;color:#648071}
-h1{font-size:clamp(34px,6vw,56px);line-height:1.03;letter-spacing:-.055em;margin:12px 0}
-.lead{color:#68766f;max-width:620px;line-height:1.65;font-size:16px}
-.section{margin-top:38px}.section-head{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:15px}
-h2{font-size:19px;letter-spacing:-.03em;margin:0}.muted{color:#78857e;font-size:13px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
-.goal{background:white;border:1px solid #e1e8e3;border-radius:16px;padding:17px;text-align:left;cursor:pointer;transition:.15s;min-height:140px}
-.goal:hover{border-color:#8eaa99;transform:translateY(-1px)}.goal.selected{border:2px solid #28674d;background:#f1f7f2;padding:16px}
-.goal .ico{font-size:22px}.goal h3{font-size:15px;margin:12px 0 5px}.goal p{font-size:13px;color:#758078;line-height:1.5;margin:0}
-.panel{background:#fff;border:1px solid #e1e8e3;border-radius:18px;padding:20px}
-.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}input{font:inherit;border:1px solid #dce4de;border-radius:10px;padding:12px 13px;min-width:0;flex:1;background:#fff}
-button{font:inherit;border:0;border-radius:10px;padding:12px 16px;cursor:pointer;font-weight:650}
-.primary{background:#173e32;color:white}.secondary{background:#edf2ee;color:#2e483a}.primary:disabled{opacity:.45;cursor:not-allowed}
-.actions{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:18px}
-#status{font-size:13px;color:#64746b}.run{padding:14px 0;border-top:1px solid #edf0ed}.run:first-child{border-top:0}
-.tag{font-size:11px;padding:4px 8px;border-radius:99px;background:#edf3ee;color:#41634e}
-.run p{margin:7px 0 0;color:#718078;font-size:13px}.empty{padding:20px;text-align:center;color:#849087;font-size:13px}
-@media(max-width:600px){.shell{padding:22px 15px 48px}header{margin-bottom:38px}.actions{align-items:stretch;flex-direction:column}.actions button{width:100%}}
-</style>
-</head>
-<body><main class="shell">
-<header><div class="brand"><span class="mark">G</span>Ghana Lifestyle Intelligence</div><span class="pill">Research workspace</span></header>
-<div class="eyebrow">Agent Researcher</div>
-<h1>What should we<br>learn about Ghana?</h1>
-<p class="lead">Choose research goals and put the researcher to work. It discovers sources, investigates details and gradually builds reusable lifestyle knowledge.</p>
-<section class="section">
-<div class="section-head"><h2>Popular research goals</h2><span class="muted">Select one or more</span></div>
-<div class="grid" id="suggestions"></div>
-</section>
-<section class="section">
-<div class="section-head"><h2>Create another goal</h2><span class="muted">Your research, your scope</span></div>
-<div class="panel">
-<div class="row"><input id="custom" placeholder="e.g. Find places with live music and outdoor seating"><button class="secondary" id="add">Add goal</button></div>
-<div class="row" style="margin-top:12px"><input id="area" value="Greater Accra" aria-label="Research area" placeholder="Research area"></div>
-<div class="actions"><span id="selection" class="muted">0 goals selected</span><button class="primary" id="start" disabled>Start selected research →</button></div>
-</div>
-</section>
-<section class="section">
-<div class="section-head"><h2>Research activity</h2><button class="secondary" id="refresh">Refresh</button></div>
-<div class="panel" id="activity"><div class="empty">No research runs yet. Select a goal to begin.</div></div>
-</section>
-<p class="muted" style="margin-top:28px">Early experiment · Findings from the demo researcher are workflow fixtures, not verified business information.</p>
-</main>
-<script>
-const ideas=[
-{title:"Discover restaurants",description:"Build a picture of restaurants, cuisines and locations.",icon:"🍽️",scope:"restaurants"},
-{title:"Collect menus and prices",description:"Find menus, dishes, variants and listed prices.",icon:"📖",scope:"menus"},
-{title:"Investigate booking methods",description:"Find booking pages, forms, WhatsApp and phone workflows.",icon:"🗓️",scope:"booking"},
-{title:"Map Ghanaian food",description:"Explore local dishes and where people can find them.",icon:"🥘",scope:"ghanaian_food"},
-{title:"Discover weekend getaways",description:"Find attractions, resorts, beaches and escapes.",icon:"🌴",scope:"getaways"},
-{title:"Collect venue photographs",description:"Find useful venue, food and experience imagery.",icon:"📷",scope:"media"}
-];
-const selected=new Map();
-const root=document.querySelector("#suggestions");
-function render(){
- root.innerHTML="";
- ideas.forEach((g,i)=>{const b=document.createElement("button");b.className="goal"+(selected.has(g.title)?" selected":"");b.innerHTML='<div class="ico">'+g.icon+'</div><h3>'+g.title+'</h3><p>'+g.description+'</p>';b.onclick=()=>{selected.has(g.title)?selected.delete(g.title):selected.set(g.title,g);render()};root.append(b)});
- document.querySelector("#selection").textContent=selected.size+" goal"+(selected.size===1?"":"s")+" selected";
- document.querySelector("#start").disabled=selected.size===0;
-}
-document.querySelector("#add").onclick=()=>{const title=document.querySelector("#custom").value.trim();if(!title)return;const g={title,description:"Custom research goal",scope:"custom"};selected.set(title,g);document.querySelector("#custom").value="";render()};
-async function refresh(){const box=document.querySelector("#activity");try{const goals=await fetch("/api/goals").then(r=>r.json());if(!goals.length){box.innerHTML='<div class="empty">No research runs yet. Select a goal to begin.</div>';return}
- let html="";for(const g of goals.slice(0,12)){html+='<div class="run"><strong>'+escapeHtml(g.title)+'</strong> <span class="tag">'+g.status+'</span><p>'+escapeHtml(g.description||"")+'</p>';const runs=await fetch("/api/goals/"+g.id+"/runs").then(r=>r.ok?r.json():[]);for(const run of runs){html+='<p>Run '+run.id.slice(0,8)+' · '+run.status+' · '+run.progress+'% '+escapeHtml(run.summary||"")+'</p>'}html+='</div>'}box.innerHTML=html
- }catch(e){box.innerHTML='<div class="empty">Could not load research activity.</div>'}}
-function escapeHtml(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
-document.querySelector("#start").onclick=async()=>{const button=document.querySelector("#start");button.disabled=true;document.querySelector("#status");try{for(const g of selected.values()){const goal=await fetch("/api/goals",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({title:g.title,description:g.description,scope:{area:document.querySelector("#area").value,topic:g.scope},target_schema:["source","finding","confidence"]})}).then(r=>r.json());await fetch("/api/goals/"+goal.id+"/start",{method:"POST"})}selected.clear();render();await refresh()}catch(e){alert("Research could not be started. Check the API and try again.")}finally{button.disabled=selected.size===0}};
-document.querySelector("#refresh").onclick=refresh;render();refresh();
-</script></body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ghana Lifestyle Intelligence</title>
+    <link rel="stylesheet" href="/static/workspace.css" />
+    <script defer src="/static/workspace.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="#explore"
+          ><svg viewBox="0 0 40 40" width="38" aria-hidden="true">
+            <rect width="40" height="40" rx="12" fill="#124c40" />
+            <circle cx="23" cy="15" r="7" fill="#ffc46b" />
+            <path
+              d="M6 22 Q16 17 25 24 T40 25 M6 28 Q15 23 24 30 T40 31"
+              stroke="#eff5de"
+              fill="none"
+              stroke-width="2.6"
+            />
+          </svg>
+          Ghana <span>Intelligence</span></a
+        >
+        <nav aria-label="Workspace">
+          <a href="#explore">Explore</a><a href="#research">Research</a
+          ><a href="#review">Review <small id="pending" hidden></small></a
+          ><a href="#coverage">Coverage</a>
+        </nav>
+      </div>
+    </header>
+    <main class="wrap">
+      <section id="explore">
+        <div class="intro">
+          <div>
+            <h1>Explore Ghana</h1>
+            <p id="summary">Search the local inventory.</p>
+          </div>
+          <svg class="land" viewBox="0 0 360 110" aria-hidden="true">
+            <defs>
+              <linearGradient id="fade">
+                <stop stop-color="#f8f8f3" />
+                <stop offset=".47" stop-color="#f8f8f3" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <circle cx="229" cy="49" r="37" fill="#f9b64b" />
+            <path
+              d="M0 89Q64 68 110 80C186 99 185 39 244 64S307 59 360 62V98H0Z"
+              fill="#c8dbbf"
+            />
+            <path
+              d="M0 94C67 85 130 36 195 72S284 54 360 70V98H0Z"
+              fill="#83ad91"
+            />
+            <path
+              d="M0 92C89 60 111 64 176 87S281 39 360 80V98H0Z"
+              fill="#347764"
+            />
+            <path d="M205 98Q259 55 360 87V98Z" fill="#124c40" />
+            <g fill="#124c40">
+              <path d="M281 90Q288 49 318 24Q296 51 290 90Z" />
+              <path
+                d="M315 27Q280 3 261 32Q288 17 315 29Q286 17 272 54Q294 29 316 29Q291 -1 279 5Q305 4 315 26Q321 -2 349 6Q330 10 317 27Q353 10 357 40Q340 25 318 29Q348 33 339 60Q336 38 315 27"
+              />
+            </g>
+            <path
+              d="M123 31q7-2 11 4q4-7 12-7M148 18q5-1 9 3q3-5 9-5"
+              stroke="#347764"
+              stroke-width="2"
+              fill="none"
+            />
+            <rect width="360" height="100" fill="url(#fade)" />
+          </svg>
+        </div>
+        <form id="lookup" role="search">
+          <div class="searchbar">
+            <svg
+              width="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              aria-hidden="true"
+            >
+              <circle cx="10" cy="10" r="7" />
+              <path d="m15 15 6 6" />
+            </svg>
+            <input
+              type="search"
+              id="q"
+              maxlength="500"
+              aria-label="Search places, food and activities"
+              placeholder="Try “live music”"
+              autocomplete="off"
+            />
+            <button class="primary">Search</button>
+          </div>
+          <div class="filters">
+            <select id="city" aria-label="City or town">
+              <option value="">All locations</option>
+            </select>
+            <select id="kind" aria-label="Category">
+              <option value="">All categories</option>
+            </select>
+            <button
+              type="button"
+              class="quiet"
+              id="more"
+              aria-expanded="false"
+              aria-controls="extra"
+            >
+              More filters
+            </button>
+            <button type="button" class="link" id="clear" hidden>Reset</button>
+          </div>
+          <div class="extra" hidden id="extra">
+            <label>Area<input id="area" placeholder="e.g. Osu" /></label>
+            <label
+              >Max listed price (GH₵)<input
+                id="budget"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="Any amount"
+            /></label>
+            <label>Event date<input id="date" type="date" /></label>
+            <button class="quiet">Apply</button>
+          </div>
+        </form>
+        <div class="head">
+          <h2 id="resultTitle">Places</h2>
+          <span class="note" id="mode" aria-live="polite"></span>
+        </div>
+        <div id="results" aria-live="polite"></div>
+        <button id="showMore" class="quiet" hidden>Show more</button>
+      </section>
+      <section id="research" hidden>
+        <div class="intro">
+          <div>
+            <h1>Agent Researcher</h1>
+            <p>Collect sources for review. Choose a topic or write your own.</p>
+          </div>
+        </div>
+        <form id="researchForm" class="panel">
+          <label
+            >Research goal<input
+              id="goal"
+              required
+              minlength="3"
+              maxlength="240"
+              placeholder="Find art galleries with weekend exhibitions"
+          /></label>
+          <div id="topics" class="filters">
+            <button type="button">Local food</button
+            ><button type="button">Menus and prices</button
+            ><button type="button">Live music</button
+            ><button type="button">Outdoor activities</button
+            ><button type="button">Booking options</button>
+          </div>
+          <div class="line">
+            <label>Location<input id="region" value="Accra" required /></label
+            ><button class="primary">Start selected research</button>
+          </div>
+        </form>
+        <div class="head">
+          <h2>Recent research</h2>
+          <button class="quiet" id="refreshActivity">Refresh</button>
+        </div>
+        <div id="activity" aria-live="polite"></div>
+      </section>
+      <section id="review" hidden>
+        <div class="intro">
+          <div>
+            <h1>Review evidence</h1>
+            <p>
+              Open the source before approving a claim. Rejecting an imported
+              profile also archives its listing.
+            </p>
+          </div>
+        </div>
+        <div class="head">
+          <h2>Awaiting review</h2>
+          <button class="quiet" id="refreshReview">Refresh</button>
+        </div>
+        <div id="claims"></div>
+      </section>
+      <section id="coverage" hidden>
+        <div class="intro">
+          <div>
+            <h1>Coverage</h1>
+            <p>
+              See what is recorded, where it came from and what needs attention.
+            </p>
+          </div>
+          <button class="quiet" id="refreshCoverage">Refresh</button>
+        </div>
+        <div id="report" aria-live="polite"></div>
+      </section>
+    </main>
+    <dialog id="details" aria-labelledby="placeName">
+      <form method="dialog">
+        <button aria-label="Close details" class="close">×</button>
+      </form>
+      <div id="info"></div>
+    </dialog>
+    <div id="notice" role="status" hidden></div>
+  </body>
+</html>

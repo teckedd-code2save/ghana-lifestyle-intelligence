@@ -29,11 +29,40 @@ Represent booking as a capability, not merely a URL:
 
 Distinguish discovered, inspected, preparable, submitted and confirmed. Never claim a booking is confirmed merely because a form was found or submitted.
 
-## Next steps
+## Current live execution path
 
-1. Add provider-neutral web search and browser interfaces.
-2. Add entity identity and source-observation models.
-3. Implement structured extraction for booking, menu, contact and media.
-4. Add review endpoints and a curation UI.
-5. Add embedding generation and Milvus indexing.
-6. Move long-running research into a PostgreSQL-backed worker queue.
+The live-research branch uses a separate worker process and a PostgreSQL-backed run queue. The API enqueues work; the worker claims queued runs with row locking and `SKIP LOCKED`, then invokes the provider adapter. The default adapter uses DuckDuckGo's HTML results and attempts to inspect each public result page. It has no paid API-key requirement.
+
+Each inspected result is persisted as a research finding, source observation and extracted claim. Claims enter `needs_review`; only approved claims are returned by the approved knowledge feed. Search snippets are lower-confidence evidence than successfully inspected pages. A failed or blocked page is not silently represented as inspected.
+
+Run the research-only stack with `docker compose up --build -d`. To enable semantic indexing and retrieval, start the vector profile with `docker compose --profile vector up --build -d`. The API and researcher worker use `MILVUS_URI=http://milvus:19530` inside Compose. FastEmbed downloads `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` on first indexing and generates 384-dimensional CPU embeddings.
+
+## Semantic knowledge indexing and retrieval
+
+- PostgreSQL remains authoritative. Milvus stores vectors for approved claims and active canonical entities. Claim results are reloaded from PostgreSQL and filtered to currently approved claims; entity results are reloaded and filtered to active entities.
+- The first embedding implementation uses FastEmbed with `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` on CPU. It has no paid API dependency; the model must be downloaded and cached on first use.
+- Approving a claim creates a durable PostgreSQL index job. Rejecting a claim or returning it to review creates a removal job. The researcher worker processes these jobs independently from research runs.
+- `GET /api/knowledge/search?q=...` is the single consumer search entry point. It combines keyword, multilingual semantic, canonical entity, menu-item and event retrieval, supports location, price and date filters, and falls back to keyword plus structured retrieval if Milvus is unavailable. `GET /api/knowledge/coverage` reports the live inventory, information completeness, geographic distribution, review pipeline and indexing queue health.
+- The Milvus collection uses a 384-dimensional cosine vector. Changing the embedding model or dimension requires a new collection/reindex plan; do not mix vectors from different models in one collection.
+- The first version records failed index jobs after bounded retries. Index jobs are claimed under a database row lock so a worker crash rolls the claim back to queued. Automated lease recovery and dead-letter operations remain to be built.
+- Backfill approved claims and active entities with `python -m lifestyle_intelligence.semantic_reindex` inside the API or researcher container. The command queues idempotent upserts; the researcher worker performs the actual embedding and Milvus writes.
+- Canonical entities distinguish venues from branches, preserve parent-child structure, and link to source-backed claims. Entity graph endpoints expose menus, items and variants (prices stored in minor currency units, e.g. pesewas), contacts, booking capabilities and events. Structured edits enqueue fresh entity embeddings.
+- Duplicate candidates and claim-to-entity suggestions are surfaced for human review. Curators can link claims explicitly. Explicit entity merge preserves the retired name as an alias, reassigns linked records and relationships, retains the merged entity record, and refreshes semantic indexing.
+- Index health is available at `GET /api/knowledge/index-status`; failed jobs can be retried through `POST /api/knowledge/index-jobs/{job_id}/retry`.
+
+## Known limitations
+
+- The first live adapter uses one free search provider. Search engine throttling, bot checks, network restrictions and site terms can limit coverage.
+- Extraction captures page text and candidate emails, Ghanaian phone numbers, listed-price strings with nearby context, menu-page signals, booking links and mentioned booking channels. These are heuristic candidates, not normalized catalogue entries or verified booking capabilities.
+- Research extraction still creates reviewable claims rather than automatically creating or merging canonical entities. Human curation uses the entity and graph APIs; automated extraction-to-catalogue mapping and menu OCR/media processing remain outstanding.
+- The worker queue is durable in PostgreSQL, but lease expiry, retry policy, dead-letter handling and scheduler-driven refresh are not implemented yet.
+- No booking is submitted. Discovered links are not represented as confirmed reservations.
+
+## Next engineering steps
+
+1. Add structured extraction for venue identity, menus, prices, contact details, media and booking channels.
+2. Add automated claim-to-entity resolution and structured extraction into menu, contact, booking and event records.
+3. Add field-level freshness, worker leases, run cancellation and scheduler refresh.
+5. Add robust booking capability inspection and form-field extraction.
+6. Add index-health reporting and relevance evaluation against a Ghana-focused query set.
+7. Add MCP adapters over the approved knowledge service.

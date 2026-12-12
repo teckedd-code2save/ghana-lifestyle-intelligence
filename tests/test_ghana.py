@@ -1,0 +1,47 @@
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import sessionmaker
+
+from lifestyle_intelligence.db import Base, get_session
+from lifestyle_intelligence.ghana import PLACES, identifier, load_inventory
+from lifestyle_intelligence.main import app
+from lifestyle_intelligence.models import KnowledgeIndexJob
+
+
+def test_ghana_import_review_and_withdrawal(tmp_path):
+    engine = create_engine(f"sqlite:///{tmp_path}/ghana.db")
+    Base.metadata.create_all(engine)
+    sessions = sessionmaker(bind=engine, autoflush=False)
+
+    def provide_session():
+        with sessions() as session:
+            yield session
+
+    with sessions.begin() as s:
+        assert load_inventory(s)["created"] == len(PLACES) == 24
+    with sessions.begin() as s:
+        assert load_inventory(s)["created"] == 0
+        assert len(s.scalars(select(KnowledgeIndexJob)).all()) == 24
+    app.dependency_overrides[get_session] = provide_session
+    try:
+        with TestClient(app) as client:
+            snapshot = client.get("/api/knowledge/coverage").json()
+            assert snapshot["totals"]["sources"] == 18
+            assert snapshot["totals"]["approved_claims"] == 0
+            assert snapshot["review_pipeline"]["needs_review"] == 24
+            path = "/api/entities/" + identifier("buka-osu")
+            graph = client.get(path + "/graph").json()
+            assert graph["menus"][0]["source_url"].endswith(".pdf#page=1")
+            assert len(graph["menus"][0]["items"]) == 8
+            review = "/api/claims/" + identifier("buka-osu:profile") + "/review"
+            assert client.patch(review, json={"status": "approved"}).is_success
+            assert client.get(path).json()["attributes"]["review"] == "approved"
+            assert client.patch(review, json={"status": "rejected"}).is_success
+            assert client.get(path).json()["status"] == "archived"
+            assert not client.get("/api/knowledge/search?q=jollof").json()["results"]
+            with sessions.begin() as s:
+                assert load_inventory(s)["created"] == 0
+            assert len(client.get("/api/entities").json()) == 23
+    finally:
+        app.dependency_overrides.pop(get_session)
+        engine.dispose()

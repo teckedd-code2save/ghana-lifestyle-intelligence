@@ -12,23 +12,32 @@ The Lifestyle Agent consumes supported interfaces. It does not couple directly t
 
 ## Current implementation status
 
-The current branch contains the initial goal workspace, FastAPI service, PostgreSQL persistence, researcher coordinator, demo fixture, container packaging and CI. The demo fixture is only for exercising the workflow. It is not live discovery and does not represent verified Ghana business information.
+The live-research branch contains the goal workspace, FastAPI service, PostgreSQL persistence, a separate PostgreSQL-backed worker, a free DuckDuckGo HTML discovery adapter, public-page inspection, source observations and reviewable claims. Search results are candidate evidence, not verified facts. Websites may block automated access, and every claim remains subject to human review.
 
-The agreed system still requires provider-neutral agent discovery and browser investigation, evidence-backed extraction, canonical entities and catalogues, booking capability extraction, human review, durable background execution, refresh scheduling, and consumer REST/MCP interfaces. Do not mistake the current vertical slice for the completed researcher.
+The current vertical slice performs live public-web discovery, persists source-backed claims, and supports human review. Approved claims are queued for local CPU embedding and Milvus indexing; semantic search retrieves vector matches and hydrates the authoritative approved records from PostgreSQL. The semantic layer now indexes approved claims and active canonical entities. PostgreSQL models venues and branches, relationships, menus and priced items, contacts, booking capabilities, events, source evidence, duplicate candidates and audited merges. Consumers use one unified search endpoint that combines keyword, semantic, canonical-entity, menu-item and event retrieval. A coverage endpoint reports the current knowledge inventory, information completeness, geographic distribution, review pipeline and indexing queue health. Automated conversion of raw research into curated records, automated media discovery, scheduled refresh, MCP, authentication and production operations remain outstanding.
 
 ## Local development
 
 Requirements: Docker Engine and Docker Compose.
 
 ```bash
-docker compose up --build -d
+docker compose --profile vector up --build -d --wait
+docker compose exec -T app python -m lifestyle_intelligence.ghana
 ```
 
+Open [the workspace](http://localhost:8000) and choose **Explore**. Search for “a place to listen to a live band” in Accra or enter “jollof” with Osu and a maximum listed price of GH₵160. The first model download takes time. Use **Coverage** to check the index queue.
+
+The second command imports a dated, repeatable Ghana inventory. It adds 24 source-listed places from 18 URLs and eight published weekly specials. The places are searchable in the local workspace. Profile claims await a person’s decision in **Review**. Prices exclude taxes and levies and have no guarantee of availability. Rejecting an imported profile archives its listing. Re-importing preserves prior decisions. Use **Research** to collect new source candidates. Keep the workspace local because its administrative actions have no authentication.
+
+[Mobile view](docs/workspace-mobile.png) · [Desktop view](docs/workspace-desktop.png)
+
 - Workspace: http://localhost:8000
+- Research worker: separate `researcher` container processes research and semantic-index jobs
+- Milvus: enabled by the `vector` profile; the first semantic indexing job downloads the configured FastEmbed model if it is not cached
 - API documentation: http://localhost:8000/docs
 - Health: http://localhost:8000/health
 
-PostgreSQL data persists in the `postgres_data` volume. The default password is for local development only. Set `POSTGRES_PASSWORD` through a local environment file or deployment secret manager before using a shared environment.
+PostgreSQL data persists in the `postgres_data` volume. Milvus data persists in its own volume. Use `docker compose up --build -d` without `--profile vector` when you only need research and keyword search. The default password is for local development only. Set `POSTGRES_PASSWORD` through a local environment file or deployment secret manager before using a shared environment.
 
 Stop services without deleting data:
 
@@ -42,21 +51,30 @@ Delete local database data only when deliberately resetting the environment:
 docker compose down -v
 ```
 
+After starting the vector profile, backfill approved claims and active entities:
+
+```bash
+docker compose exec researcher python -m lifestyle_intelligence.semantic_reindex
+```
+
+The researcher worker consumes queued index jobs. Consumers search through one interface: `GET /api/knowledge/search?q=...`. It combines keyword matching, multilingual Milvus retrieval, canonical entities, menu items and events, with optional `city`, `area` and `entity_type` filters. Inspect the live knowledge inventory and coverage at `GET /api/knowledge/coverage`. Indexing operations remain administrative: `GET /api/knowledge/index-status`.
+
 ## Architecture
 
 See:
 - [System architecture](docs/architecture.md)
+- [Canonical knowledge model](docs/knowledge-model.md)
 - [Agent Researcher](docs/researcher.md)
 - [Deployment and distribution](docs/deployment-and-distribution.md)
 - [Consumer integration contract](docs/consumer-integration.md)
 
-PostgreSQL remains the canonical store. PostGIS and pg_trgm support geographic and duplicate matching. The vector index remains replaceable and derived; Milvus must be evaluated against pgvector with the actual workload before becoming mandatory. Source documents and media are stored separately from vector records.
+PostgreSQL remains the canonical store. Milvus is a derived index using 384-dimensional `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` embeddings generated locally by FastEmbed. Claim approval and entity changes enqueue durable index jobs. The unified search returns current approved claims and active canonical entities hydrated from PostgreSQL, plus structured menu-item and event matches. Keyword, semantic and structured rankings are combined with reciprocal-rank fusion. Milvus remains replaceable and must be evaluated against pgvector with a Ghana-focused relevance set before becoming mandatory. Source documents and media are stored separately from vector records.
 
 ## Deployment and distribution
 
 The application is packaged as a container and the Compose topology supports local integration. Production deployment is a separate release gate requiring migrations, persistent source/media storage, secrets, backups, access controls, monitoring, and worker/scheduler health.
 
-The service is distributed to consuming applications through versioned REST and MCP interfaces. The Lifestyle Agent is the first intended consumer. Public data exports or open access are not assumed; source terms, media rights, privacy and abuse controls govern any broader distribution.
+The REST API is unversioned. A versioned adapter and MCP are planned. The Lifestyle Agent is the first intended consumer. Public data exports or open access are not assumed; source terms, media rights, privacy and abuse controls govern any broader distribution.
 
 No production host, cloud, domain or paid acquisition provider is selected by this repository. Deploy only to an explicitly approved environment.
 
@@ -69,5 +87,12 @@ No production host, cloud, domain or paid acquisition provider is selected by th
 - Preserve actionable booking paths, channels, form requirements and inspection state, not merely URLs.
 - Do not infer current prices or availability from old listings.
 - PostgreSQL is authoritative; vector search is a derived projection.
+- Semantic retrieval indexes approved claims and active canonical entities; vector metadata never replaces canonical records or source evidence.
+- Branches are separate entities. Duplicate merges preserve aliases and historical entity records.
+- Menu prices are stored as integer minor units with explicit currency. Listed price and availability are not assumed current without fresh evidence.
 - No paid acquisition provider is a core dependency.
 - Never submit a booking, order or message without explicit user approval.
+
+## Validation and index operations
+
+See [repeatable local validation](validation/README.md) for the PostgreSQL and Milvus Lite acceptance test, local PDF and image intake, vector ID reconciliation and paired relevance scoring. The default cosine floor of 0.35 is provisional. Calibrate it on held-out Ghanaian queries before rollout.

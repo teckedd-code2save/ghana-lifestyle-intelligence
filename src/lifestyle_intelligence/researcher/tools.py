@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Protocol
 
 @dataclass
@@ -8,6 +8,7 @@ class Finding:
     content: str
     source_url: str | None
     confidence: float
+    attributes: dict = field(default_factory=dict)
 
 class ResearchTool(Protocol):
     name: str
