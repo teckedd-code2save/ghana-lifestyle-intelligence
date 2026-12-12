@@ -53,6 +53,13 @@ button{font:inherit;border:0;border-radius:10px;padding:12px 16px;cursor:pointer
 <div class="section-head"><h2>Evidence review</h2><button class="secondary" id="refreshClaims">Refresh claims</button></div>
 <div class="panel" id="claims"><div class="empty">No claims waiting for review.</div></div>
 </section>
+<section class="section">
+<div class="section-head"><h2>Explore the knowledge base</h2><span class="muted">Keyword + semantic retrieval</span></div>
+<div class="panel">
+<div class="row"><input id="knowledgeQuery" placeholder="e.g. seafood places in Accra with outdoor seating"><button class="primary" id="knowledgeSearch">Search knowledge</button></div>
+<div id="knowledgeResults" style="margin-top:14px"><div class="empty">Search approved claims and canonical entities.</div></div>
+</div>
+</section>
 <p class="muted" style="margin-top:28px">Live research · Results are collected from public web sources and require human verification before publication.</p>
 </main>
 <script>
@@ -93,7 +100,29 @@ async function refreshClaims(){
   });
  }catch(e){box.innerHTML='<div class="empty">Could not load claims for review.</div>'}
 }
-document.querySelector("#refresh").onclick=refresh;
+
+async function searchKnowledge(){
+ const query=document.querySelector("#knowledgeQuery").value.trim();
+ const box=document.querySelector("#knowledgeResults");
+ if(query.length<2){box.innerHTML='<div class="empty">Enter at least two characters.</div>';return}
+ box.innerHTML='<div class="empty">Searching the knowledge base…</div>';
+ try{
+  const [claimsResponse,entitiesResponse]=await Promise.all([
+   fetch("/api/knowledge/hybrid-search?q="+encodeURIComponent(query)),
+   fetch("/api/knowledge/semantic-entities?q="+encodeURIComponent(query))
+  ]);
+  const claims=claimsResponse.ok?await claimsResponse.json():{results:[],semantic_available:false};
+  const entities=entitiesResponse.ok?await entitiesResponse.json():[];
+  let html='<p class="muted">Semantic index: '+(claims.semantic_available?'available':'unavailable, keyword fallback')+'</p>';
+  if(!claims.results.length&&!entities.length){html+='<div class="empty">No matching approved knowledge yet.</div>'}
+  for(const entity of entities){html+='<div class="run"><strong>'+escapeHtml(entity.canonical_name)+'</strong> <span class="tag">'+escapeHtml(entity.entity_type)+'</span><p>'+escapeHtml(entity.description||"")+'</p><p>'+escapeHtml(JSON.stringify(entity.location||{}))+'</p><a href="/api/entities/'+encodeURIComponent(entity.id)+'/graph" target="_blank" rel="noopener noreferrer">Open entity graph ↗</a></div>'}
+  for(const claim of claims.results||[]){html+='<div class="run"><strong>'+escapeHtml(claim.subject)+'</strong> <span class="tag">'+escapeHtml(claim.retrieval_sources.join(" + "))+'</span><p>'+escapeHtml(JSON.stringify(claim.value).slice(0,700))+'</p><p><a href="'+escapeHtml(claim.source_url)+'" target="_blank" rel="noopener noreferrer">Evidence source ↗</a></p></div>'}
+  box.innerHTML=html;
+ }catch(e){box.innerHTML='<div class="empty">Knowledge search failed. Check the API and vector profile.</div>'}
+}
+document.querySelector("#knowledgeSearch").onclick=searchKnowledge;
+document.querySelector("#knowledgeQuery").addEventListener("keydown",event=>{if(event.key==="Enter")searchKnowledge()});
+\ndocument.querySelector("#refresh").onclick=refresh;
 document.querySelector("#refreshClaims").onclick=refreshClaims;
 render();refresh();refreshClaims();setInterval(()=>{refresh();refreshClaims()},5000);
 </script></body></html>
