@@ -268,3 +268,39 @@ def test_structured_place_price_and_event_search():
         })
         assert events.status_code == 200, events.text
         assert any(item["title"] == f"Seafood night {suffix}" for item in events.json())
+
+
+
+def test_claim_entity_candidate_suggestions_are_review_only():
+    suffix = uuid4().hex[:8]
+    with TestClient(app) as client:
+        entity = client.post("/api/entities", json={
+            "entity_type": "venue",
+            "canonical_name": f"Coastal Kitchen {suffix}",
+            "location": {"city": "Accra", "area": "Labadi"},
+        }).json()
+        observation = client.post("/api/observations", json={
+            "source_url": f"https://example.org/match-{suffix}",
+            "title": "Coastal Kitchen",
+            "excerpt": "Seafood restaurant in Labadi, Accra",
+        }).json()
+        claim = client.post(f"/api/observations/{observation['id']}/claims", json={
+            "subject": f"Coastal Kitchen {suffix}",
+            "claim_type": "venue_description",
+            "value": {"extracted_attributes": {"city": "Accra", "area": "Labadi"}},
+        }).json()
+
+        matches = client.get(f"/api/claims/{claim['id']}/entity-candidates")
+        assert matches.status_code == 200, matches.text
+        assert matches.json()[0]["entity"]["id"] == entity["id"]
+        assert "same_area" in matches.json()[0]["reasons"]
+        # Suggestions do not create a relationship without an explicit user action.
+        from sqlalchemy import select
+        from lifestyle_intelligence.db import SessionLocal
+        from lifestyle_intelligence.models import EntityClaimLink
+        with SessionLocal() as session:
+            link = session.scalar(select(EntityClaimLink).where(
+                EntityClaimLink.entity_id == entity["id"],
+                EntityClaimLink.claim_id == claim["id"],
+            ))
+            assert link is None
