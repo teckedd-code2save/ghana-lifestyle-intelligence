@@ -21,7 +21,7 @@ from lifestyle_intelligence.models import (
     RunStatus,
     SourceObservation,
     KnowledgeEntity, KnowledgeRelationship, EntityClaimLink, EntityAlias,
-    Menu, MenuItem, ContactPoint, BookingCapability, LifestyleEvent,
+    Menu, MenuItem, MenuItemVariant, ContactPoint, BookingCapability, LifestyleEvent,
 )
 from lifestyle_intelligence.schemas import (
     ClaimReview,
@@ -35,7 +35,7 @@ from lifestyle_intelligence.schemas import (
     SourceObservationRead,
     EntityCreate, EntityRead, EntityUpdate, RelationshipCreate, RelationshipRead,
     EntityClaimLinkCreate, MenuCreate, MenuItemCreate, ContactPointCreate,
-    BookingCapabilityCreate, EventCreate,
+    BookingCapabilityCreate, EventCreate, MenuItemVariantCreate,
 )
 
 router = APIRouter(prefix="/api")
@@ -435,6 +435,10 @@ def get_entity_graph(entity_id: str, session: Session = Depends(get_session)):
     )).all()
     menu_ids = [menu.id for menu in menus]
     items = session.scalars(select(MenuItem).where(MenuItem.menu_id.in_(menu_ids))).all() if menu_ids else []
+    item_ids = [item.id for item in items]
+    variants = session.scalars(
+        select(MenuItemVariant).where(MenuItemVariant.menu_item_id.in_(item_ids))
+    ).all() if item_ids else []
     return {
         "entity": EntityRead.model_validate(entity).model_dump(mode="json"),
         "relationships": [RelationshipRead.model_validate(item).model_dump(mode="json") for item in relationships],
@@ -443,7 +447,13 @@ def get_entity_graph(entity_id: str, session: Session = Depends(get_session)):
              "items": [{"id": item.id, "name": item.name, "description": item.description,
                         "category": item.category, "price_minor": item.price_minor,
                         "currency": item.currency, "availability": item.availability,
-                        "attributes": item.attributes, "observed_at": item.observed_at.isoformat()}
+                        "attributes": item.attributes, "observed_at": item.observed_at.isoformat(),
+                        "variants": [{"id": variant.id, "name": variant.name,
+                                      "price_minor": variant.price_minor, "currency": variant.currency,
+                                      "availability": variant.availability,
+                                      "attributes": variant.attributes,
+                                      "observed_at": variant.observed_at.isoformat()}
+                                     for variant in variants if variant.menu_item_id == item.id]}
                        for item in items if item.menu_id == menu.id]}
             for menu in menus
         ],
@@ -544,6 +554,34 @@ def create_menu_item(menu_id: str, payload: MenuItemCreate, session: Session = D
             "category": item.category, "price_minor": item.price_minor, "currency": item.currency,
             "availability": item.availability, "attributes": item.attributes,
             "source_observation_id": item.source_observation_id, "observed_at": item.observed_at}
+
+
+
+@router.post("/menu-items/{item_id}/variants", status_code=201)
+def create_menu_item_variant(
+    item_id: str,
+    payload: MenuItemVariantCreate,
+    session: Session = Depends(get_session),
+):
+    item = session.get(MenuItem, item_id)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Menu item not found")
+    _require_observation(session, payload.source_observation_id)
+    variant = MenuItemVariant(menu_item_id=item_id, **payload.model_dump())
+    session.add(variant)
+    session.commit()
+    session.refresh(variant)
+    return {
+        "id": variant.id,
+        "menu_item_id": variant.menu_item_id,
+        "name": variant.name,
+        "price_minor": variant.price_minor,
+        "currency": variant.currency,
+        "availability": variant.availability,
+        "attributes": variant.attributes,
+        "source_observation_id": variant.source_observation_id,
+        "observed_at": variant.observed_at,
+    }
 
 
 @router.post("/entities/{entity_id}/contacts", status_code=201)
