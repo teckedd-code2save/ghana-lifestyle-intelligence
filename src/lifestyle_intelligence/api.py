@@ -159,6 +159,58 @@ def list_claims(
     return [_claim_response(claim) for claim in claims]
 
 
+
+@router.get("/claims/{claim_id}/entity-candidates")
+def claim_entity_candidates(
+    claim_id: str,
+    limit: int = Query(default=5, ge=1, le=20),
+    session: Session = Depends(get_session),
+):
+    """Suggest possible canonical entities for a claim; never link or merge automatically."""
+    claim = session.get(ExtractedClaim, claim_id)
+    if claim is None:
+        raise HTTPException(status_code=404, detail="Claim not found")
+    candidates = session.scalars(select(KnowledgeEntity).where(
+        KnowledgeEntity.status == "active",
+        KnowledgeEntity.entity_type.in_(["venue", "branch", "attraction", "organizer"]),
+    )).all()
+    aliases = session.scalars(select(EntityAlias).where(
+        EntityAlias.entity_id.in_([item.id for item in candidates])
+    )).all() if candidates else []
+    aliases_by_entity: dict[str, list[str]] = {}
+    for alias in aliases:
+        aliases_by_entity.setdefault(alias.entity_id, []).append(alias.normalized_alias)
+    extracted = claim.value.get("extracted_attributes", {}) if isinstance(claim.value, dict) else {}
+    extracted_area = str(extracted.get("area") or extracted.get("location", {}).get("area") or "").casefold()
+    extracted_city = str(extracted.get("city") or extracted.get("location", {}).get("city") or "").casefold()
+    ranked = []
+    for entity in candidates:
+        name_score = SequenceMatcher(None, _normalize_entity_name(claim.subject), entity.normalized_name).ratio()
+        alias_score = max(
+            (SequenceMatcher(None, _normalize_entity_name(claim.subject), alias).ratio()
+             for alias in aliases_by_entity.get(entity.id, [])),
+            default=0.0,
+        )
+        name_score = max(name_score, alias_score)
+        area_match = bool(extracted_area and extracted_area == str(entity.location.get("area", "")).casefold())
+        city_match = bool(extracted_city and extracted_city == str(entity.location.get("city", "")).casefold())
+        score = min(1.0, name_score * 0.8 + (0.12 if area_match else 0) + (0.08 if city_match else 0))
+        if score >= 0.30:
+            ranked.append({
+                "entity": EntityRead.model_validate(entity).model_dump(mode="json"),
+                "match_score": round(score, 3),
+                "reasons": [
+                    reason for matched, reason in (
+                        (name_score >= 0.55, "similar_name"),
+                        (area_match, "same_area"),
+                        (city_match, "same_city"),
+                    ) if matched
+                ],
+            })
+    ranked.sort(key=lambda item: item["match_score"], reverse=True)
+    return ranked[:limit]
+
+
 @router.patch("/claims/{claim_id}/review", response_model=ExtractedClaimRead)
 def review_claim(
     claim_id: str,
