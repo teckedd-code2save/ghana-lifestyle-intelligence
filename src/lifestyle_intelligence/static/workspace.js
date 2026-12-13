@@ -343,15 +343,37 @@ $("results").onclick = async (ev) => {
     ]);
 
     if (count !== modal) return;
-    let html = evidence.map(f => {
+
+    const links = new Map(), foods = new Map(), pages = new Map();
+    for (const f of evidence) {
       const a = f.attributes;
-      const links = [["Menu", a.menu_links], ["Booking", a.booking_links], ["Experience", a.experience_links]];
-      return '<div class="panel"><p class="note">' + esc(human(f.review)) + ' · Source checked ' + esc(f.observed_at.slice(0,10)) + '</p>' +
-        links.map(([title, rows]) => (rows||[]).map(x => '<p>'+link(x.url,title+' · '+(x.label||'Open'))+'</p>').join('')).join('') +
-        (a.listed_prices||[]).map(x => '<p>'+esc(x.context)+'</p>').join('') +
-        (a.form_fields?.length ? '<p>Form fields · '+a.form_fields.map(x=>esc(x.label||x.type)+(x.required?' (required)':'')).join(', ')+'</p>':'') +
-        '<details><summary>Source extract</summary><p>'+esc(f.excerpt)+'</p>'+link(f.source_url,'Inspect source')+'</details></div>';
-    }).join("");
+      for (const [kind, entries] of [["Menu", a.menu_links], ["Booking", a.booking_links], ["Experience", a.experience_links]]) {
+        for (const item of entries || []) {
+          try {
+            const u = new URL(item.url);
+            if (!["https:", "http:"].includes(u.protocol)) continue;
+            u.hash = "";
+            const key = kind + "|" + u.href.replace(/\/$/, "");
+            if (!links.has(key)) links.set(key, {kind, url:u.href, label:item.label, review:f.review, date:f.observed_at});
+          } catch {}
+        }
+      }
+      for (const item of a.menu_items || []) {
+        const key = (item.name || "").toLowerCase().trim() + "|" + item.price_minor;
+        if (!foods.has(key)) foods.set(key, {...item, date:f.observed_at});
+      }
+      const key = f.source_url.replace(/\/$/, "");
+      if (!pages.has(key)) pages.set(key, f);
+    }
+    let html = links.size ? "<h3>Useful links</h3>" + [...links.values()].map(x =>
+      "<p>" + link(x.url, x.label || x.kind) + ' <span class="note"> · ' + esc(x.kind) +
+      ' · ' + esc(human(x.review)) + '</span></p>').join("") : "";
+    if (foods.size) html += "<h3>Menu items found</h3><p class='note'>Extracted candidates awaiting review. Confirm the menu and current price.</p>" +
+      [...foods.values()].map(x => '<div class="between"><span>'+esc(x.name)+'</span><b>'+esc(price(x))+'</b></div>' +
+        '<p class="note">'+link(x.source_url,"Source")+' · '+esc(x.date.slice(0,10))+'</p>').join("");
+    if (pages.size) html += '<details><summary>Source pages · '+pages.size+'</summary>' +
+      [...pages.values()].map(f=>'<p>'+link(f.source_url, f.source_url)+' · '+esc(human(f.review))+' · '+esc(f.observed_at.slice(0,10))+'</p>'+
+      '<details><summary>Read extract</summary><p>'+esc(f.excerpt)+'</p></details>').join('')+'</details>';
 
     for (const menu of graph.menus) {
       html +=
@@ -544,45 +566,46 @@ async function review() {
   box.innerHTML = empty("Loading evidence…");
   try {
     const claims = await api("claims?review_status=needs_review&limit=50");
-    box.innerHTML =
-      claims
-        .map((c) => {
-          const value = c.value || {},
-            urls = Array.isArray(value.sources)
-              ? value.sources
-              : [c.source_url];
-          return (
-            '<article class="panel"><h3>' +
-            esc(c.subject) +
-            '</h3><p class="note">' +
-            esc(
-              [
-                human(c.claim_type),
-                areaText(value.location),
-                c.observed_at?.slice(0, 10),
-              ]
-                .filter(Boolean)
-                .join(" · "),
-            ) +
-            "</p><p>" +
-            esc(value.description || value.text || JSON.stringify(value)) +
-            "</p>" +
-            '<div class="tags">' +
-            urls.map((u, i) => link(u, "Source " + (i + 1))).join("") +
-            '</div><div class="filters"><button data-action="approved" data-id="' +
-            esc(c.id) +
-            '">Approve</button><button data-action="rejected" data-id="' +
-            esc(c.id) +
-            '">Reject</button>' +
-            (c.claim_type === "place_profile"
-              ? ""
-              : '<button data-action="find" data-id="' +
-                esc(c.id) +
-                '">Find matching places</button>') +
-            '</div><div class="matches"></div></article>'
-          );
-        })
-        .join("") || empty("No pending evidence.");
+
+    const groups = new Map();
+    for (const c of claims) {
+      let host;
+      try { host = new URL(c.source_url).hostname.replace(/^www\./, ""); }
+      catch { host = "Other sources"; }
+      if (!groups.has(host)) groups.set(host, []);
+      groups.get(host).push(c);
+    }
+    box.innerHTML = [...groups].map(([host, records]) =>
+      '<details class="panel"><summary><strong>' + esc(host) + '</strong> · ' + records.length +
+      ' source' + (records.length === 1 ? '' : 's') + '</summary>' +
+      records.map(c => {
+        const value = c.value || {}, attrs = value.extracted_attributes || {};
+        const urls = Array.isArray(value.sources) ? value.sources : [c.source_url];
+        const sections = [["Menu", attrs.menu_links], ["Booking", attrs.booking_links], ["Experience", attrs.experience_links]];
+        const checks = [
+          ["Place", !!value.location || !!attrs.place_name],
+          ["Location", !!value.location?.city],
+          ["Menu or dishes", !!(attrs.menu_links?.length || attrs.menu_items?.length)],
+          ["Listed prices", !!(attrs.listed_prices?.length || attrs.menu_items?.length)],
+          ["Booking", !!attrs.booking_links?.length],
+          ["Source", !!c.source_url]
+        ];
+        return '<article class="panel"><label><input type="checkbox" data-claim-select="' + esc(c.id) + '"> Select evidence</label><h3>' + esc(c.subject) + '</h3><p class="note">' +
+          esc([human(c.claim_type),areaText(value.location),c.observed_at?.slice(0,10)].filter(Boolean).join(" · ")) +
+          '</p>' + (value.refinement_requested ? '<p class="note">Needs refinement · '+esc(value.refinement_note)+'</p>' : '') + '<p class="note">Not identified on this page: ' + esc(checks.filter(x=>!x[1]).map(x=>x[0]).join(", ") || "none of the tracked fields") + '</p><div class="tags">' + urls.map((u,i)=>link(u,"Source "+(i+1))).join("") + '</div>' +
+          sections.map(([name, entries]) => (entries || []).map(x => '<p>' + link(x.url,name + ' · ' + (x.label || 'Open')) + '</p>').join('')).join('') +
+          (attrs.listed_prices || []).slice(0,8).map(x => '<p>' + esc(x.context) + '</p>').join('') +
+          '<details><summary>Read source extract</summary><p>' + esc(value.description || value.text || JSON.stringify(value)) + '</p></details>' +
+          '<div class="filters"><button data-action="approved" data-id="' + esc(c.id) + '">Approve evidence</button>' +
+          '<button data-action="rejected" data-id="' + esc(c.id) + '">Reject</button>' +
+          (c.claim_type === "place_profile" ? "" :
+            '<button data-action="find" data-id="' + esc(c.id) + '">Find matching places</button>' +
+            (attrs.page_inspected ? '<button data-action="promote" data-id="' + esc(c.id) + '" data-title="' + esc(c.subject) + '">Add as place</button>' : '')) +
+          '</div><div class="matches"></div></article>';
+      }).join('') + '</details>'
+    ).join('') || empty("No pending evidence.");
+    $("selectAllClaims").checked = false;
+    $("selectedCount").textContent = "0 selected";
   } catch (e) {
     box.innerHTML = empty(e.message);
   }
@@ -602,7 +625,19 @@ $("claims").onclick = async (ev) => {
   const buttons = card.querySelectorAll("button");
   buttons.forEach((b) => (b.disabled = true));
   try {
-    if (action === "find") {
+    if (action === "promote") {
+      const form = $("promoteForm");
+      form.reset();
+      form.dataset.claim = id;
+      form.elements.name.value = button.dataset.title;
+      if (!places.length) await loadPlaces();
+      options("promoteEntity", places.map(x => x.id), id => {
+        const place = places.find(x => x.id === id);
+        return place.canonical_name + " · " + areaText(place.location);
+      });
+      $("promoteError").textContent = "";
+      $("promoteDialog").showModal();
+    } else if (action === "find") {
       const matches = await api("claims/" + id + "/entity-candidates");
       card.querySelector(".matches").innerHTML =
         matches
@@ -631,10 +666,8 @@ $("claims").onclick = async (ev) => {
         status: action,
         note: "Reviewed in the research workspace.",
       });
-      card.remove();
       notify("Claim " + action);
-      await coverage();
-      if (!$("claims").children.length) await review();
+      await Promise.all([coverage(), review()]);
     }
   } catch (err) {
     notify(err.message);
@@ -773,4 +806,59 @@ if ($("knowledgeDetails")) $("knowledgeDetails").onclick = async ev => {
  $("q").value=e.canonical_name;
  await lookup();
  document.querySelector(".row")?.click();
+};
+
+$("promoteEntity").onchange = ev => {
+  const place = places.find(x => x.id === ev.target.value);
+  if (!place) return;
+  const form = $("promoteForm");
+  form.elements.name.value = place.canonical_name;
+  form.elements.city.value = place.location.city || "Ghana";
+  form.elements.area.value = place.location.area || "";
+  form.elements.entity_type.value = place.entity_type;
+  form.elements.description.value = place.description || "";
+};
+$("cancelPromote").onclick = () => $("promoteDialog").close();
+$("promoteForm").onsubmit = async ev => {
+  ev.preventDefault();
+  const form = ev.target, button = ev.submitter;
+  button.disabled = true;
+  try {
+    const payload = Object.fromEntries(new FormData(form));
+    if (!payload.entity_id) delete payload.entity_id;
+    const result = await api("claims/" + form.dataset.claim + "/promote", "POST", payload);
+    $("promoteDialog").close();
+    notify("Place added. Semantic indexing queued.");
+    await Promise.all([review(), coverage()]);
+  } catch (error) {
+    $("promoteError").textContent = error.message + " Check the source and look for a matching place.";
+  } finally { button.disabled = false; }
+};
+
+$("selectAllClaims").onchange = ev => {
+ document.querySelectorAll("[data-claim-select]").forEach(x => x.checked = ev.target.checked);
+ updateSelected();
+};
+function updateSelected() {
+ $("selectedCount").textContent = document.querySelectorAll("[data-claim-select]:checked").length + " selected";
+}
+$("claims").addEventListener("change", updateSelected);
+$("bulkReview").onclick = async ev => {
+ const action = ev.target.dataset.bulk;
+ if (!action) return;
+ const ids = [...document.querySelectorAll("[data-claim-select]:checked")].map(x=>x.dataset.claimSelect);
+ if (!ids.length) { notify("Select evidence first."); return; }
+ if (action === "rejected" && !confirm("Reject selected evidence? Imported profiles in the selection will be archived.")) return;
+ let note = "";
+ if (action === "refine") {
+   note = prompt("What needs to be corrected or researched?");
+   if (!note?.trim()) return;
+ }
+ ev.target.disabled = true;
+ try {
+   const result = await api("claims/bulk-review", "POST", {ids, action, note});
+   notify(result.updated + " updated" + (result.failed.length ? " · " + result.failed.length + " could not be updated" : ""));
+   await Promise.all([review(),coverage()]);
+ } catch (error) { notify(error.message); }
+ finally { ev.target.disabled = false; }
 };

@@ -31,7 +31,7 @@ Distinguish discovered, inspected, preparable, submitted and confirmed. Never cl
 
 ## Current live execution path
 
-The full Compose service uses a separate worker process and a PostgreSQL-backed run queue. The API enqueues work; the worker claims queued runs with row locking and `SKIP LOCKED`, then invokes the provider adapter. The default adapter uses DuckDuckGo's HTML results and attempts to inspect each public result page. It has no paid API-key requirement.
+The full Compose service uses a separate worker process and a PostgreSQL-backed run queue. The API enqueues work; the worker claims queued runs with row locking and `SKIP LOCKED`, then invokes the provider adapter. The default adapter tries DuckDuckGo HTML and a Bing RSS fallback, then attempts to inspect public result pages. It has no paid API-key requirement.
 
 Each inspected result is persisted as a research finding, source observation and extracted claim. Claims enter `needs_review`; only approved claims are returned by the approved knowledge feed. Search snippets are lower-confidence evidence than successfully inspected pages. A failed or blocked page is not silently represented as inspected.
 
@@ -52,9 +52,9 @@ Run the research-only stack with `docker compose up --build -d`. To enable seman
 
 ## Known limitations
 
-- The first live adapter uses one free search provider. Search engine throttling, bot checks, network restrictions and site terms can limit coverage.
+- Discovery relies on free search providers and bounded crawling. Search engine throttling, bot checks, network restrictions and site terms can limit coverage.
 - Extraction captures page text and candidate emails, Ghanaian phone numbers, listed-price strings with nearby context, menu-page signals, booking links and mentioned booking channels. These are heuristic candidates, not normalized catalogue entries or verified booking capabilities.
-- Research extraction still creates reviewable claims rather than automatically creating or merging canonical entities. Human curation uses the entity and graph APIs; the local importer handles OCR, while automatic catalogue mapping remains outstanding.
+- Research extraction creates reviewable claims rather than automatically creating or merging canonical entities. A reviewer can promote an inspected claim to a place and submit reviewed menu items via the promotion API. Automatic catalogue mapping remains outstanding.
 - The worker queue is durable in PostgreSQL, but lease expiry, retry policy, dead-letter handling and scheduler-driven refresh are not implemented yet.
 - No booking is submitted. Discovered links are not represented as confirmed reservations.
 
@@ -70,3 +70,5 @@ Run the research-only stack with `docker compose up --build -d`. To enable seman
 The researcher now tries DuckDuckGo HTML and an independent Bing RSS fallback. If discovery is unavailable, the coordinator can use up to twelve recorded public source URLs for active places in the requested location. It then follows menu, reservation and experience links found on those pages in a second bounded wave. With three parallel requests and size/time limits, a run can still be partial. Failed requests are retained as a research_warning finding. Explicit source URLs are supported by the goal API. Unsupported or inaccessible sources remain gaps.
 
 Coverage names specific activities and interests when the stored description contains a supported phrase. These rows are labelled description_match and retain the listing's review status and source. They describe recorded evidence, not live availability.
+
+New discovery results must have geographic and topical support, or come from a recorded source domain for the selected scope. Command words such as Research are removed from the search phrase. Run python -m lifestyle_intelligence.researcher.audit_relevance after upgrading an existing inventory to exclude unrelated, unreviewed machine findings. This retains source and research history. Excluded claims are available through GET /api/claims?include_excluded=true. An explicit approval can override the automated exclusion.

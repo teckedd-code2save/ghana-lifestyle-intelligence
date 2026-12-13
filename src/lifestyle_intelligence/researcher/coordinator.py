@@ -83,7 +83,7 @@ class ResearchCoordinator:
                             finding_type="research_warning", content="\n".join(errors[:20]),
                             confidence=0.0, review_status=ReviewStatus.needs_review.value))
             run.progress = 100
-            run.summary = f"Collected {len(findings)} source-backed result(s); claims require review. {len(getattr(self.tool, 'errors', []))} discovery or page requests failed."
+            run.summary = f"Collected {len(findings)} source-backed result(s); claims require review. {len(getattr(self.tool, 'errors', []))} requests or discovery candidates need attention."
             run.status = RunStatus.completed
             goal.status = GoalStatus.completed
         except Exception as exc:

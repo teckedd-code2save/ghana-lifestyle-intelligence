@@ -27,7 +27,7 @@ def evidence(session, entity):
     linked_ids = set(session.scalars(linked))
     results = []
     for claim, source in rows:
-        if claim.review_status.value == "rejected":
+        if claim.review_status.value == "rejected" or claim.value.get("research_excluded"):
             continue
         # A shared host alone cannot identify a venue on a multi-venue directory.
         same_site = urlparse(source.source_url).hostname in domains
@@ -35,7 +35,11 @@ def evidence(session, entity):
         name_match = entity.canonical_name.casefold() in (claim.subject + " " + str(claim.value)).casefold()
         if claim.id not in linked_ids and not recorded_source and not (same_site and name_match):
             continue
-        attrs = claim.value.get("extracted_attributes", {})
+        attrs = dict(claim.value.get("extracted_attributes", {}))
+        if attrs and not attrs.get("menu_items"):
+            from lifestyle_intelligence.researcher.live_web import LiveWebResearchTool
+            attrs["menu_items"] = LiveWebResearchTool._extract_attributes(
+                source.excerpt or "", [], source.source_url)["menu_items"]
         if not attrs:
             continue
         results.append({"claim_id": claim.id, "source_url": source.source_url,
@@ -100,7 +104,7 @@ def catalogue(session):
     pending = []
     for claim, source in session.execute(select(ExtractedClaim, SourceObservation).join(
             SourceObservation, ExtractedClaim.observation_id == SourceObservation.id)):
-        if claim.review_status.value == "rejected":
+        if claim.review_status.value == "rejected" or claim.value.get("research_excluded"):
             continue
         attrs = claim.value.get("extracted_attributes", {})
         for key in ("menu_links", "booking_links", "experience_links", "listed_prices"):

@@ -150,9 +150,12 @@ def list_claims(
     review_status: ReviewStatus | None = None,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
+    include_excluded: bool = False,
     session: Session = Depends(get_session),
 ):
     statement = select(ExtractedClaim).options(joinedload(ExtractedClaim.observation))
+    if not include_excluded:
+        statement = statement.where(ExtractedClaim.value["research_excluded"].as_boolean().is_not(True))
     if review_status is not None:
         statement = statement.where(ExtractedClaim.review_status == review_status)
     claims = session.scalars(
@@ -233,6 +236,8 @@ def review_claim(
     )
     if claim is None:
         raise HTTPException(status_code=404, detail="Claim not found")
+    if claim.value.get("research_excluded") and payload.status == "approved":
+        claim.value = {**claim.value, "research_excluded": False}
     claim.review_status = ReviewStatus(payload.status)
     claim.review_note = payload.note
     claim.reviewed_at = datetime.now(timezone.utc)
@@ -694,8 +699,9 @@ def knowledge_coverage(session: Session = Depends(get_session)):
     def count(model,*conditions):
         stmt=select(func.count()).select_from(model)
         if conditions: stmt=stmt.where(*conditions)
+        if model is ExtractedClaim: stmt=stmt.where(ExtractedClaim.value["research_excluded"].as_boolean().is_not(True))
         return int(session.scalar(stmt) or 0)
-    review_rows=session.execute(select(ExtractedClaim.review_status,func.count()).group_by(ExtractedClaim.review_status)).all()
+    review_rows=session.execute(select(ExtractedClaim.review_status,func.count()).where(ExtractedClaim.value["research_excluded"].as_boolean().is_not(True)).group_by(ExtractedClaim.review_status)).all()
     review={s.value:int(n) for s,n in review_rows}
     index_rows=session.execute(select(KnowledgeIndexJob.status,func.count()).group_by(KnowledgeIndexJob.status)).all()
     indexing={s.value:int(n) for s,n in index_rows}
@@ -1098,3 +1104,44 @@ def knowledge_catalogue(session: Session = Depends(get_session)):
 def entity_evidence(entity_id: str, session: Session = Depends(get_session)):
     from lifestyle_intelligence.catalogue import evidence
     return evidence(session, _require_entity(session, entity_id))
+
+from lifestyle_intelligence.promotion import Promotion
+
+
+@router.post("/claims/{claim_id}/promote")
+def promote_evidence(claim_id: str, payload: Promotion, session: Session = Depends(get_session)):
+    from lifestyle_intelligence.promotion import promote
+    return promote(session, claim_id, payload)
+
+from pydantic import BaseModel, Field
+from typing import Literal
+
+
+class BulkReviewRequest(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=50)
+    action: Literal["approved", "rejected", "refine"]
+    note: str = Field(default="", max_length=2000)
+
+
+@router.post("/claims/bulk-review")
+def bulk_review(payload: BulkReviewRequest, session: Session = Depends(get_session)):
+    """Apply individual, audited transitions with explicit per-item failures."""
+    if payload.action == "refine" and not payload.note.strip():
+        raise HTTPException(422, "Describe what needs refinement")
+    updated, failed = 0, []
+    for claim_id in dict.fromkeys(payload.ids):
+        try:
+            if payload.action == "refine":
+                claim = session.get(ExtractedClaim, claim_id, with_for_update=True)
+                if claim is None:
+                    raise HTTPException(404, "Evidence not found")
+                claim.value = {**claim.value, "refinement_requested": True,
+                               "refinement_note": payload.note.strip()}
+                session.commit()
+            else:
+                review_claim(claim_id, ClaimReview(status=payload.action, note=payload.note or "Bulk review"), session)
+            updated += 1
+        except HTTPException as error:
+            session.rollback()
+            failed.append({"id": claim_id, "detail": error.detail})
+    return {"updated": updated, "failed": failed}

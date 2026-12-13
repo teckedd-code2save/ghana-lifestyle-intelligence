@@ -67,6 +67,7 @@ js = js
     "async function review() {",
     "async function review() {\n  decisions().catch(e=>notify(e.message));",
   )
+  .replace('<button data-action="promote" data-id="', '<button hidden data-action="promote" data-id="')
   .replace('$("refreshActivity").onclick = activity;', "")
   .replace('else if (view === "research") await activity();', "")
   .replace("Source checked ", "Source recorded ")
