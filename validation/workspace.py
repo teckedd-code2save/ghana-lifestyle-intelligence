@@ -41,6 +41,7 @@ with sync_playwright() as pw:
                 view,
             )
     page.click('a[href="#review"]')
+    page.locator("#claims > details").first.locator("summary").first.click()
     page.click("[data-action=approved]")
     page.wait_for_function('document.querySelector("#pending").textContent==="23"')
     page.click('a[href="#research"]')
@@ -54,6 +55,7 @@ with sync_playwright() as pw:
         page.wait_for_selector("#intakeStatus:not(:empty)")
         assert "Saved" in page.inner_text("#intakeStatus")
         page.click('a[href="#review"]')
+        page.locator("#claims > details").filter(has_text="Temporary Gallery").locator("summary").first.click()
         page.locator("article").filter(has_text="Temporary Gallery").locator(
             "[data-action=approved]"
         ).click()

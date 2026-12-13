@@ -74,3 +74,15 @@ def test_generic_research_results_do_not_enter_lifestyle_inventory():
     assert not web.relevant_source("ResearchGate","Find and share research","https://researchgate.net/","Research food and experiences",scope)
     assert web.relevant_source("Our menu","Read the dishes","https://venue.example/menu","Research food and experiences",scope)
     assert web.relevant_source("Dining in Accra","Ghanaian dishes and seafood","https://example.org/accra","Research food and experiences",scope)
+
+
+def test_menu_product_patterns_produce_named_price_candidates(monkeypatch):
+    monkeypatch.setattr(web, "_public_http_url", lambda url: True)
+    text = ("XPress Specials Gari Fotor with Egg, Fried Plantains, and Avocados ₵ 125.00 Add to cart "
+            "XPress Specials Fried Rice with Chicken ₵ 125.00 Add to cart")
+    attrs = web.LiveWebResearchTool._extract_attributes(text, [], "https://venue.example/menu")
+    assert [(x["name"], x["price_minor"]) for x in attrs["menu_items"]] == [
+        ("Gari Fotor with Egg, Fried Plantains, and Avocados", 12500),
+        ("Fried Rice with Chicken", 12500),
+    ]
+    assert all(x["review"] == "needs_review" for x in attrs["menu_items"])

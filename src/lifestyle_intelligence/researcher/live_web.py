@@ -204,6 +204,22 @@ class LiveWebResearchTool:
             start, end = max(0, match.start() - 90), min(len(text), match.end() + 50)
             prices.append({"listed_price_text": match.group(0), "context": text[start:end]})
 
+        # Extract only an explicit product pattern, with price bounded by an
+        # adjacent add-to-cart control. Keep every item a candidate.
+        candidates = []
+        pattern = re.compile(r"(?:^|(?<=Add to cart))\s*(?:XPress Specials\s*)?(.{2,120}?)\s*(?:GH₵|GH¢|GHS|₵)\s*(\d{1,5}(?:[.,]\d{2})?)\s*(?=Add to cart)", re.I)
+        from decimal import Decimal, InvalidOperation
+        for match in pattern.finditer(text):
+            name = match.group(1).strip(" -–:|")
+            if len(name.split()) > 16:
+                continue
+            try:
+                amount = int(Decimal(match.group(2).replace(",", ".")) * 100)
+            except InvalidOperation:
+                continue
+            candidates.append({"name":name,"price_minor":amount,"currency":"GHS",
+                               "source_url":base_url,"review":"needs_review",
+                               "evidence":match.group(0).strip()})
         booking_links = []
         menu_links = []
         experience_links = []
@@ -232,6 +248,7 @@ class LiveWebResearchTool:
         if booking_links or any(word in lowered_text for word in ("book now", "reservations", "make a reservation")):
             channels.append("website")
         return {
+            "menu_items": candidates[:60],
             "menu_links": menu_links[:12],
             "experience_links": experience_links[:12],
             "emails": emails,

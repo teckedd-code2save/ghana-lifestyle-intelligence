@@ -1104,3 +1104,11 @@ def knowledge_catalogue(session: Session = Depends(get_session)):
 def entity_evidence(entity_id: str, session: Session = Depends(get_session)):
     from lifestyle_intelligence.catalogue import evidence
     return evidence(session, _require_entity(session, entity_id))
+
+from lifestyle_intelligence.promotion import Promotion
+
+
+@router.post("/claims/{claim_id}/promote")
+def promote_evidence(claim_id: str, payload: Promotion, session: Session = Depends(get_session)):
+    from lifestyle_intelligence.promotion import promote
+    return promote(session, claim_id, payload)

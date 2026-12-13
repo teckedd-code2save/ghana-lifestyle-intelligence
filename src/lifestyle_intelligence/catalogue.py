@@ -35,7 +35,11 @@ def evidence(session, entity):
         name_match = entity.canonical_name.casefold() in (claim.subject + " " + str(claim.value)).casefold()
         if claim.id not in linked_ids and not recorded_source and not (same_site and name_match):
             continue
-        attrs = claim.value.get("extracted_attributes", {})
+        attrs = dict(claim.value.get("extracted_attributes", {}))
+        if attrs and not attrs.get("menu_items"):
+            from lifestyle_intelligence.researcher.live_web import LiveWebResearchTool
+            attrs["menu_items"] = LiveWebResearchTool._extract_attributes(
+                source.excerpt or "", [], source.source_url)["menu_items"]
         if not attrs:
             continue
         results.append({"claim_id": claim.id, "source_url": source.source_url,

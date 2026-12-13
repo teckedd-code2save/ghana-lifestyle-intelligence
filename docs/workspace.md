@@ -35,3 +35,10 @@ Extracted links and price context appear separately as research findings. Empty 
 See [deployment and recovery](deployment-and-distribution.md), [API examples](consumer-integration.md) and [repeatable validation](../validation/README.md).
 
 The earlier [snapshot workspace](snapshot-workspace.md) has a separate database and saved topic matches. Its manual submission flow is a legacy distribution. It is separate from the full research service described here.
+
+
+## Add a new place from research
+
+Open Review and expand a website group. Check the original page and choose Add as place. Choose an existing place to attach evidence, or enter the new place name, category and location. Submitting stores the reviewed claim, creates or links the place, records discovered booking links and queues both claim and entity for Milvus indexing. Booking links remain discovered, not confirmed. The duplicate check flags exact normalized names for manual resolution.
+
+The API accepts reviewed named menu items in the promotion request. Extracted menu candidates remain pending until checked. The extractor currently recognizes a bounded price-and-add-to-cart pattern and cannot reliably parse every menu or prove availability. It records the supporting source and literal evidence.

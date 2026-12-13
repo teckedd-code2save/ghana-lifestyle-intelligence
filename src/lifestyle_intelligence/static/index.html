@@ -184,6 +184,21 @@
           <button class="quiet" id="refreshReview">Refresh</button>
         </div>
         <div id="claims"></div>
+        <dialog id="promoteDialog" aria-labelledby="promoteTitle">
+          <form id="promoteForm">
+            <h2 id="promoteTitle">Add reviewed place</h2>
+            <p class="note">Check the source first. A possible duplicate will be flagged.</p>
+            <label>Existing place (optional)<select name="entity_id" id="promoteEntity"><option value="">Create a new place</option></select></label>
+            <label>Place name<input name="name" required minlength="2" maxlength="300"></label>
+            <label>Category<select name="entity_type"><option value="restaurant">Restaurant</option><option value="cafe">Café</option><option value="museum">Museum</option><option value="heritage">Heritage</option><option value="nature">Nature</option><option value="other">Other</option></select></label>
+            <label>City or town<input name="city" required minlength="2"></label>
+            <label>Area<input name="area"></label>
+            <label>Description<input name="description" maxlength="2000"></label>
+            <p class="note">Menu items can be added after reviewing the source through the API.</p>
+            <div class="filters"><button class="primary">Add place and index</button><button type="button" id="cancelPromote">Cancel</button></div>
+            <p id="promoteError" role="alert"></p>
+          </form>
+        </dialog>
       </section>
       <section id="coverage" hidden>
         <div class="intro">
