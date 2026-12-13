@@ -156,6 +156,32 @@ def _unwrap_result_url(url: str) -> str:
     return url
 
 
+def relevant_source(title: str, text: str, url: str, goal: str, scope: dict) -> bool:
+    """Require geographic and topical support for newly discovered sources."""
+    host = (urlparse(url).hostname or "").removeprefix("www.")
+    known = {(urlparse(u).hostname or "").removeprefix("www.")
+             for u in scope.get("source_urls", []) if isinstance(u, str)}
+    if host and host in known:
+        return True
+    content = (title + " " + text).casefold()
+    area = str(scope.get("area") or "Ghana").casefold()
+    geography = [w for w in re.findall(r"[a-z]{3,}", area)
+                 if w not in {"greater", "region", "area", "near"}]
+    if "ghana" not in content and not any(w in content for w in geography):
+        return False
+    stop = {"research", "find", "discover", "collect", "investigate", "information",
+            "about", "with", "and", "the", "for", "ghana", "accra"}
+    terms = {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", goal.casefold()) if w not in stop}
+    words = {w.rstrip("s") for w in re.findall(r"[a-z]{3,}", content)}
+    related = {"food": {"seafood", "dining", "dish", "restaurant", "menu", "cuisine"},
+               "dining": {"food", "restaurant", "menu", "cuisine"},
+               "restaurant": {"food", "dining", "menu", "cuisine"},
+               "experience": {"activity", "museum", "park", "tour", "attraction", "music"},
+               "booking": {"reservation", "reserve", "book"}}
+    expanded = terms | {word for term in terms for word in related.get(term, set())}
+    return bool(expanded & words)
+
+
 class LiveWebResearchTool:
     """Search public web results, inspect pages and extract candidate operational facts."""
 
@@ -219,7 +245,8 @@ class LiveWebResearchTool:
     def _research_query(self, goal_title: str, description: str, scope: dict) -> list[Finding]:
         area = str(scope.get("area") or "Ghana")
         topic = str(scope.get("topic") or goal_title)
-        query = f"{goal_title} {description[:180]} {topic} {area} Ghana"
+        topic = re.sub(r"^(research|find|discover|collect|investigate)\b[\s:]*", "", topic, flags=re.I)
+        query = f'"{area}" {topic[:180]}' + (" Ghana" if area.casefold() != "ghana" else "")
         search_url = "https://html.duckduckgo.com/html/?q=" + quote_plus(query)
         parser = _SearchParser()
         try:
@@ -268,6 +295,9 @@ class LiveWebResearchTool:
 
             excerpt = inspected or snippet
             if not excerpt:
+                continue
+            if not relevant_source(title, excerpt + " " + snippet, url, goal_title, scope):
+                self.errors.append(f"Excluded unrelated discovery result: {url}")
                 continue
             findings.append(Finding(
                 subject=title[:300],

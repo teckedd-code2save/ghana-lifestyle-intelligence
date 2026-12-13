@@ -60,9 +60,17 @@ def test_secondary_discovery_is_parsed(monkeypatch):
             return "<html>No results</html>",url
         if "bing.com" in url:
             return "<rss><channel><item><title>Place</title><link>https://venue.example/</link><description>Ghana</description></item></channel></rss>",url
-        return "<title>Place</title><main>Ghanaian dishes</main>",url
+        return "<title>Place</title><main>Ghanaian dining in Accra</main>",url
     monkeypatch.setattr(web,"_read_url",read)
     monkeypatch.setattr(web,"_public_http_url",lambda u:True)
     findings=web.LiveWebResearchTool().research("Dining","",{})
     assert len(findings)==1
     assert findings[0].attributes["page_inspected"]
+
+
+def test_generic_research_results_do_not_enter_lifestyle_inventory():
+    scope={"area":"Accra","source_urls":["https://venue.example/"]}
+    assert not web.relevant_source("Research - Wikipedia","Systematic investigation","https://en.wikipedia.org/wiki/Research","Research food and experiences",scope)
+    assert not web.relevant_source("ResearchGate","Find and share research","https://researchgate.net/","Research food and experiences",scope)
+    assert web.relevant_source("Our menu","Read the dishes","https://venue.example/menu","Research food and experiences",scope)
+    assert web.relevant_source("Dining in Accra","Ghanaian dishes and seafood","https://example.org/accra","Research food and experiences",scope)
