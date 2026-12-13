@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import ipaddress
+from html import escape
 import re
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, quote_plus, urljoin, urlparse
@@ -45,11 +47,19 @@ def _read_url(url: str) -> tuple[str, str]:
     request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
     with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
         content_type = response.headers.get("Content-Type", "")
-        if "text/html" not in content_type and "text/plain" not in content_type:
+        if not any(kind in content_type for kind in ("text/html", "text/plain", "application/pdf")):
             raise ValueError(f"Unsupported content type: {content_type}")
         raw = response.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
+            if "application/pdf" in content_type:
+                raise ValueError("PDF exceeds research byte limit")
             raw = raw[:MAX_BYTES]
+        if "application/pdf" in content_type:
+            if len(raw) > MAX_BYTES:
+                raise ValueError("PDF exceeds research byte limit")
+            from lifestyle_intelligence.ingest_media import extract
+            _, transcript = extract(raw)
+            return "<main>" + escape(transcript) + "</main>", response.geturl()
         charset = response.headers.get_content_charset() or "utf-8"
         return raw.decode(charset, errors="replace"), response.geturl()
 
@@ -102,11 +112,14 @@ class _TextParser(HTMLParser):
         self.in_title = False
         self.links: list[dict[str, str]] = []
         self._link: dict[str, str] | None = None
+        self.fields = []
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
         if tag in self.SKIP:
             self.skip_depth += 1
+        if tag in {"input", "textarea", "select"} and attrs.get("type") not in {"hidden", "submit", "button"}:
+            self.fields.append({"name": attrs.get("name", ""), "label": attrs.get("placeholder") or attrs.get("aria-label") or attrs.get("name", ""), "type": attrs.get("type", tag), "required": "required" in attrs})
         if tag == "title":
             self.in_title = True
         if tag == "a" and attrs.get("href"):
@@ -149,6 +162,7 @@ class LiveWebResearchTool:
 
     def __init__(self, max_results: int = 6):
         self.max_results = max(1, min(max_results, 10))
+        self.errors = []
 
     @staticmethod
     def _extract_attributes(text: str, links: list[dict[str, str]], base_url: str) -> dict:
@@ -164,10 +178,17 @@ class LiveWebResearchTool:
             prices.append({"listed_price_text": match.group(0), "context": text[start:end]})
 
         booking_links = []
+        menu_links = []
+        experience_links = []
         for link in links:
             target = link.get("url", "").strip()
             label = link.get("text", "").strip()
             lowered = (target + " " + label).lower()
+            for keys, bucket in [(("menu", ".pdf", "food", "drink"), menu_links), (("event", "experience", "activit", "tour"), experience_links)]:
+                if any(word in lowered for word in keys):
+                    absolute = urljoin(base_url, target)
+                    if _public_http_url(absolute):
+                        bucket.append({"label": label[:160], "url": absolute})
             if any(word in lowered for word in ("book", "reserv", "whatsapp", "wa.me", "contact", "order")):
                 target = urljoin(base_url, target)
                 if _public_http_url(target):
@@ -184,6 +205,8 @@ class LiveWebResearchTool:
         if booking_links or any(word in lowered_text for word in ("book now", "reservations", "make a reservation")):
             channels.append("website")
         return {
+            "menu_links": menu_links[:12],
+            "experience_links": experience_links[:12],
             "emails": emails,
             "phones": phones,
             "listed_prices": prices[:40],
@@ -192,7 +215,7 @@ class LiveWebResearchTool:
             "menu_page_candidate": any(word in lowered_text for word in ("menu", "food menu", "drinks menu")),
         }
 
-    def research(self, goal_title: str, description: str, scope: dict) -> list[Finding]:
+    def _research_query(self, goal_title: str, description: str, scope: dict) -> list[Finding]:
         area = str(scope.get("area") or "Ghana")
         topic = str(scope.get("topic") or goal_title)
         query = f"{goal_title} {description[:180]} {topic} {area} Ghana"
@@ -220,10 +243,13 @@ class LiveWebResearchTool:
                 page, final_url = _read_url(url)
                 page_parser = _TextParser()
                 page_parser.feed(page)
-                inspected = " ".join(page_parser.parts)[:5000]
+                inspected = " ".join(page_parser.parts)[:12000]
                 title = page_parser.title.strip() or title
                 url = final_url
                 attributes = self._extract_attributes(inspected, page_parser.links, final_url)
+                attributes["form_fields"] = page_parser.fields[:40]
+                attributes["page_inspected"] = True
+                attributes["research_query"] = query
             except (HTTPError, URLError, TimeoutError, ValueError, OSError):
                 pass
 
@@ -245,3 +271,49 @@ class LiveWebResearchTool:
             if len(findings) >= self.max_results:
                 break
         return findings
+
+    def research(self, goal_title: str, description: str, scope: dict) -> list[Finding]:
+        """Fan out across subjects, then inspect actionable links within a bounded budget."""
+        self.errors = []
+        dimensions = ["", "official website menus food dishes prices", "reservation booking contact opening hours", "experiences events activities"]
+        tasks = [dict(scope, topic=f"{scope.get('topic') or goal_title} {dimension}") for dimension in dimensions]
+        def discover(task):
+            try:
+                return self._research_query(goal_title, description, task)
+            except Exception as error:
+                self.errors.append(str(error)[:200])
+                return []
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            groups = list(pool.map(discover, tasks))
+        unique = {}
+        for group in groups:
+            for finding in group:
+                unique.setdefault(finding.source_url, finding)
+        # Explicit source URLs allow refresh even when the search provider is unavailable.
+        candidates = [(u, goal_title) for u in scope.get("source_urls", [])[:6] if isinstance(u, str)]
+        for finding in list(unique.values()):
+            for kind in ("menu_links", "booking_links", "experience_links"):
+                candidates.extend((x["url"], x.get("label") or finding.subject) for x in finding.attributes.get(kind, [])[:2])
+        def inspect(item):
+            url, label = item
+            if url in unique:
+                return None
+            try:
+                html, final = _read_url(url)
+                parser = _TextParser()
+                parser.feed(html)
+                text = " ".join(parser.parts)[:12000]
+                if not text:
+                    return None
+                attrs = self._extract_attributes(text, parser.links, final)
+                attrs.update(page_inspected=True, form_fields=parser.fields[:40], research_query=goal_title)
+                return Finding(subject=(parser.title.strip() or label)[:300], finding_type="web_research", content=text, source_url=final, confidence=0.45, attributes=attrs)
+            except (HTTPError, URLError, TimeoutError, ValueError, OSError) as error:
+                self.errors.append(f"{url}: {str(error)[:120]}")
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for finding in pool.map(inspect, list(dict.fromkeys(candidates))[:12]):
+                if finding:
+                    unique.setdefault(finding.source_url, finding)
+        if not unique:
+            raise RuntimeError("Research produced no usable sources. " + "; ".join(self.errors[:3]))
+        return list(unique.values())[:36]

@@ -40,6 +40,7 @@ class ResearchCoordinator:
                             "collector": self.tool.name,
                             "research_run_id": run.id,
                             "confidence": item.confidence,
+                            "extracted_attributes": item.attributes,
                         },
                         observed_at=datetime.now(timezone.utc),
                     )
@@ -59,7 +60,7 @@ class ResearchCoordinator:
                         review_status=ReviewStatus.needs_review,
                     ))
             run.progress = 100
-            run.summary = f"Inspected {len(findings)} source-backed result(s); claims require review."
+            run.summary = f"Collected {len(findings)} source-backed result(s); claims require review. {len(getattr(self.tool, 'errors', []))} discovery or page requests failed."
             run.status = RunStatus.completed
             goal.status = GoalStatus.completed
         except Exception as exc:

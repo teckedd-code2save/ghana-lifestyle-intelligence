@@ -1087,3 +1087,14 @@ def update_event(event_id: str, payload: EventUpdate, session: Session = Depends
             "currency": event.currency, "status": event.status}
 
 
+
+@router.get("/knowledge/catalogue")
+def knowledge_catalogue(session: Session = Depends(get_session)):
+    from lifestyle_intelligence.catalogue import catalogue
+    return catalogue(session)
+
+
+@router.get("/entities/{entity_id}/evidence")
+def entity_evidence(entity_id: str, session: Session = Depends(get_session)):
+    from lifestyle_intelligence.catalogue import evidence
+    return evidence(session, _require_entity(session, entity_id))

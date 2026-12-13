@@ -71,8 +71,9 @@ def application():
                 "/static/workspace.css",
                 "/api/entities",
                 "/api/knowledge/coverage",
+                "/api/knowledge/catalogue",
                 "/api/knowledge/search",
-            } or re.fullmatch(r"/api/entities/[0-9a-f-]{36}/graph", p):
+            } or re.fullmatch(r"/api/entities/[0-9a-f-]{36}/(?:graph|evidence)", p):
                 return await call_next(request)
         return JSONResponse({"detail": "Read-only search service"}, status_code=404)
 

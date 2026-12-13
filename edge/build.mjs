@@ -33,6 +33,7 @@ const html = replace(
     '<div id="report" aria-live="polite"></div>',
     '<div id="report" aria-live="polite"></div><p><a download="ghana-inventory.json" href="/api/export">Download inventory and decisions</a></p>',
   )
+  .replace('<h2>Explore what we know</h2><div id="knowledgeDetails"></div>', "")
   .replace("Search the local inventory.", "Loading places…");
 let js = replace(
   file(root + "workspace.js"),
@@ -69,6 +70,7 @@ js = js
   .replace('$("refreshActivity").onclick = activity;', "")
   .replace('else if (view === "research") await activity();', "")
   .replace("Source checked ", "Source recorded ")
+  .replace('api("entities/" + e.id + "/evidence")', "Promise.resolve([])")
   .replace(
     "No places yet. Import the Ghana inventory or start a research goal.",
     "No places yet. Choose Add place to submit a listing.",
