@@ -1,6 +1,6 @@
 # Using Ghana Lifestyle Intelligence
 
-Open https://ghana.128-140-12-62.sslip.io/ and sign in with username edward. The owner can retrieve WORKSPACE_PASSWORD from GroundControl, under this deployment's Environment panel. Keep all three generated credentials private. The root requires authentication, so an unauthenticated 401 is expected. Public service health is available at /health.
+Open https://ghana.128-140-12-62.sslip.io/ and sign in with username edward. The owner can retrieve WORKSPACE_PASSWORD from GroundControl, under this deployment's Environment panel. Keep all three generated credentials private. The entry page presents Open workspace. The workspace and all data routes require authentication. Public service health is available at /health.
 
 ## Research a topic
 

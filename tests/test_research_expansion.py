@@ -8,10 +8,11 @@ def test_protected_workspace_and_health(monkeypatch):
     monkeypatch.setenv("WORKSPACE_PASSWORD", "temporary-test-password")
     with TestClient(app) as client:
         assert client.get("/health").status_code == 200
-        assert client.get("/").status_code == 401
+        assert "Open workspace" in client.get("/").text
+        assert client.get("/workspace").status_code == 401
         assert client.post("/api/goals", json={"title":"Test"}).status_code == 401
         assert client.get("/",auth=("edward","temporary-test-password")).status_code == 200
-        assert client.get("/",auth=("edward","wrong")).status_code == 401
+        assert client.get("/workspace",auth=("edward","wrong")).status_code == 401
 
 
 def test_research_fans_out_and_inspects_booking_and_menu(monkeypatch):
