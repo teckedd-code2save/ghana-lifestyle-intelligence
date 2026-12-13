@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ipaddress
 from html import escape
+from xml.etree import ElementTree
 import re
 import socket
 from concurrent.futures import ThreadPoolExecutor
@@ -47,7 +48,7 @@ def _read_url(url: str) -> tuple[str, str]:
     request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
     with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
         content_type = response.headers.get("Content-Type", "")
-        if not any(kind in content_type for kind in ("text/html", "text/plain", "application/pdf")):
+        if not any(kind in content_type for kind in ("text/html", "text/plain", "application/pdf", "application/rss+xml", "application/xml", "text/xml")):
             raise ValueError(f"Unsupported content type: {content_type}")
         raw = response.read(MAX_BYTES + 1)
         if len(raw) > MAX_BYTES:
@@ -189,7 +190,7 @@ class LiveWebResearchTool:
                     absolute = urljoin(base_url, target)
                     if _public_http_url(absolute):
                         bucket.append({"label": label[:160], "url": absolute})
-            if any(word in lowered for word in ("book", "reserv", "whatsapp", "wa.me", "contact", "order")):
+            if re.search(r"(?:^|[^a-z])(book(?:ing|ings)?|reserv(?:e|ation|ations)?|order(?:ing)?|whatsapp)(?:[^a-z]|$)|wa\.me/", lowered):
                 target = urljoin(base_url, target)
                 if _public_http_url(target):
                     booking_links.append({"label": label[:160], "url": target})
@@ -220,13 +221,25 @@ class LiveWebResearchTool:
         topic = str(scope.get("topic") or goal_title)
         query = f"{goal_title} {description[:180]} {topic} {area} Ghana"
         search_url = "https://html.duckduckgo.com/html/?q=" + quote_plus(query)
-        html, _ = _read_url(search_url)
         parser = _SearchParser()
-        parser.feed(html)
+        try:
+            html, _ = _read_url(search_url)
+            parser.feed(html)
+        except (HTTPError, URLError, TimeoutError, ValueError, OSError) as error:
+            self.errors.append(f"Discovery unavailable: {str(error)[:120]}")
         if not parser.results:
-            raise RuntimeError(
-                "Search provider returned no parseable results; it may be throttling or presenting a bot check."
-            )
+            # Independent discovery provider, with the same public-address checks.
+            try:
+                xml, _ = _read_url("https://www.bing.com/search?format=rss&q=" + quote_plus(query))
+                root = ElementTree.fromstring(xml)
+                parser.results = [{"url": item.findtext("link") or "",
+                                   "title": item.findtext("title") or "",
+                                   "snippet": item.findtext("description") or ""}
+                                  for item in root.findall(".//item")]
+            except (HTTPError, URLError, TimeoutError, ValueError, OSError, ElementTree.ParseError) as error:
+                self.errors.append(f"Secondary discovery unavailable: {str(error)[:120]}")
+        if not parser.results:
+            raise RuntimeError("Neither discovery provider returned usable results")
 
         findings: list[Finding] = []
         seen: set[str] = set()
@@ -290,7 +303,7 @@ class LiveWebResearchTool:
             for finding in group:
                 unique.setdefault(finding.source_url, finding)
         # Explicit source URLs allow refresh even when the search provider is unavailable.
-        candidates = [(u, goal_title) for u in scope.get("source_urls", [])[:6] if isinstance(u, str)]
+        candidates = [(u, goal_title) for u in scope.get("source_urls", [])[:12] if isinstance(u, str)]
         for finding in list(unique.values()):
             for kind in ("menu_links", "booking_links", "experience_links"):
                 candidates.extend((x["url"], x.get("label") or finding.subject) for x in finding.attributes.get(kind, [])[:2])
@@ -312,6 +325,17 @@ class LiveWebResearchTool:
                 self.errors.append(f"{url}: {str(error)[:120]}")
         with ThreadPoolExecutor(max_workers=3) as pool:
             for finding in pool.map(inspect, list(dict.fromkeys(candidates))[:12]):
+                if finding:
+                    unique.setdefault(finding.source_url, finding)
+        # Follow links discovered on seeded homepages too, within a second bounded wave.
+        followups = []
+        for finding in list(unique.values()):
+            for kind in ("menu_links", "booking_links", "experience_links"):
+                followups.extend((x["url"], x.get("label") or finding.subject)
+                                 for x in finding.attributes.get(kind, [])[:2]
+                                 if x["url"] not in unique)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            for finding in pool.map(inspect, list(dict.fromkeys(followups))[:12]):
                 if finding:
                     unique.setdefault(finding.source_url, finding)
         if not unique:

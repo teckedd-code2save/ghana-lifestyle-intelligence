@@ -36,3 +36,32 @@ def test_research_fans_out_and_inspects_booking_and_menu(monkeypatch):
     menu=next(x for x in findings if x.source_url.endswith("menu"))
     assert menu.attributes["listed_prices"][0]["listed_price_text"]=="GH₵120"
     assert not tool.errors
+
+
+def test_seed_pages_fan_out_even_when_discovery_is_down(monkeypatch):
+    def read(url):
+        if "duckduckgo" in url or "bing.com" in url:
+            raise ValueError("Discovery unavailable")
+        if url.endswith("/menu"):
+            return "<main>Fufu GHS90</main>",url
+        return '<title>A restaurant</title><a href="/menu">Our menu</a><a href="https://facebook.com/restaurant">Facebook</a>',url
+    monkeypatch.setattr(web,"_read_url",read)
+    monkeypatch.setattr(web,"_public_http_url",lambda u:True)
+    findings=web.LiveWebResearchTool().research("Dining","",{"source_urls":["https://venue.example/"]})
+    assert len(findings)==2
+    assert not findings[0].attributes["booking_links"]
+    assert any(f.attributes["listed_prices"] for f in findings)
+
+
+def test_secondary_discovery_is_parsed(monkeypatch):
+    def read(url):
+        if "duckduckgo" in url:
+            return "<html>No results</html>",url
+        if "bing.com" in url:
+            return "<rss><channel><item><title>Place</title><link>https://venue.example/</link><description>Ghana</description></item></channel></rss>",url
+        return "<title>Place</title><main>Ghanaian dishes</main>",url
+    monkeypatch.setattr(web,"_read_url",read)
+    monkeypatch.setattr(web,"_public_http_url",lambda u:True)
+    findings=web.LiveWebResearchTool().research("Dining","",{})
+    assert len(findings)==1
+    assert findings[0].attributes["page_inspected"]

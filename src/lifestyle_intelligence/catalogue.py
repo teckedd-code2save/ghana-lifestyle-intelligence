@@ -1,4 +1,5 @@
 """Named knowledge coverage and source-backed operational findings."""
+import re
 from urllib.parse import urlparse
 
 from sqlalchemy import select
@@ -30,8 +31,9 @@ def evidence(session, entity):
             continue
         # A shared host alone cannot identify a venue on a multi-venue directory.
         same_site = urlparse(source.source_url).hostname in domains
+        recorded_source = source.source_url.rstrip("/") in {u.rstrip("/") for u in entity.attributes.get("sources", [])}
         name_match = entity.canonical_name.casefold() in (claim.subject + " " + str(claim.value)).casefold()
-        if claim.id not in linked_ids and not (same_site and name_match):
+        if claim.id not in linked_ids and not recorded_source and not (same_site and name_match):
             continue
         attrs = claim.value.get("extracted_attributes", {})
         if not attrs:
@@ -53,8 +55,29 @@ def catalogue(session):
                                            **extra})
     for entity in entities:
         add("categories", entity.entity_type, entity)
-        if entity.entity_type != "restaurant":
-            add("experiences", entity.canonical_name, entity, description=entity.description)
+        experiences = {
+            "Canopy walk": r"canopy walk",
+            "Forest walks": r"forest trails|forest walk",
+            "Hiking": r"\bhik(?:e|ing)\b",
+            "Birdwatching": r"birdwatching",
+            "Live music": r"live music|bands",
+            "Sculpture garden": r"sculpture garden",
+        }
+        interests = {"Ghanaian food": r"Ghanaian dishes|Ghanaian buffet",
+                     "Seafood": r"seafood|grilled fish", "Sushi": r"sushi",
+                     "Japanese food": r"Japanese", "Textiles": r"textiles",
+                     "Military history": r"military", "Science": r"scientific|science"}
+        source = (entity.attributes.get("sources") or [None])[0]
+        for name, pattern in experiences.items():
+            if re.search(pattern, entity.description, re.IGNORECASE):
+                add("experiences", name, entity, description=entity.description,
+                    source_url=source, review=entity.attributes.get("review", "needs_review"),
+                    method="description_match")
+        for name, pattern in interests.items():
+            if re.search(pattern, entity.description, re.IGNORECASE):
+                add("interests", name, entity, source_url=source,
+                    review=entity.attributes.get("review", "needs_review"),
+                    method="description_match")
         for tag in entity.attributes.get("interests", []):
             if isinstance(tag, str):
                 add("interests", tag, entity)

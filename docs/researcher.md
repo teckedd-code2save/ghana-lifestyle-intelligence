@@ -66,3 +66,7 @@ Run the research-only stack with `docker compose up --build -d`. To enable seman
 4. Add robust booking capability inspection and form-field extraction.
 5. Run the paired evaluator on a reviewed Ghana-focused query set.
 6. Add MCP adapters over the approved knowledge service.
+
+The researcher now tries DuckDuckGo HTML and an independent Bing RSS fallback. If discovery is unavailable, the coordinator can use up to twelve recorded public source URLs for active places in the requested location. It then follows menu, reservation and experience links found on those pages in a second bounded wave. With three parallel requests and size/time limits, a run can still be partial. Failed requests are retained as a research_warning finding. Explicit source URLs are supported by the goal API. Unsupported or inaccessible sources remain gaps.
+
+Coverage names specific activities and interests when the stored description contains a supported phrase. These rows are labelled description_match and retain the listing's review status and source. They describe recorded evidence, not live availability.

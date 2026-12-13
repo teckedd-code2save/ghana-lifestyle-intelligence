@@ -50,3 +50,19 @@ def test_ghana_import_review_and_withdrawal(tmp_path):
     finally:
         app.dependency_overrides.pop(get_session)
         engine.dispose()
+
+
+def test_named_experiences_and_interests_are_grounded_in_seed_descriptions():
+    from sqlalchemy.orm import Session
+
+    from lifestyle_intelligence.catalogue import catalogue
+    engine = create_engine("sqlite://")
+    Base.metadata.create_all(engine)
+    with Session(engine) as session:
+        load_inventory(session)
+        coverage = catalogue(session)
+        walk = next(x for x in coverage["groups"]["experiences"] if x["name"] == "Canopy walk")
+        assert walk["place"] == "Kakum National Park"
+        assert walk["review"] == "needs_review"
+        assert walk["source_url"].startswith("https://visitghana.com/")
+        assert any(x["name"] == "Seafood" for x in coverage["groups"]["interests"])
