@@ -123,3 +123,11 @@ The initial deployment attempt on December 13, 2026 reserved deployment 23 but s
 After recovery, check all containers, then authenticate to the workspace and run a research topic. Confirm source findings, pending claims, a menu or booking link, named coverage, live semantic retrieval and vector membership. The automated tests use temporary infrastructure. They do not establish successful remote research on this host.
 
 Creation diagnosis found that the two custom services lacked explicit registry image names. The server Compose file now names both GHCR images for GroundControl delivery. The primary host has 4 GB RAM and also runs other applications. Service memory and CPU limits bound this staging workload, and embeddings use two CPU threads. Monitor memory, restarts and response time during acceptance. No capacity upgrade or change to other deployments is part of this release.
+
+## Verified staging release
+
+The full service is available at https://ghana.128-140-12-62.sslip.io/ on the existing primary host. The initial prepared registration was repaired after inspecting the directory, reserved identity, unused port and generated environment file. A backup of the original registration is retained under .groundcontrol/registration.before.json. No application database volume was replaced.
+
+GroundControl source operation cmxlt7vh80005oqhfjjpcoecj completed successfully from main at dd8568c1d076b2cdfe1803fbf6ca03010be01550. All six services were running, with app, PostgreSQL and Milvus healthy. HTTPS /health returned 200 and the protected root returned 401. Live semantic retrieval found Zen Garden for a live-band query. The ID audit reported 24 expected, 24 actual, zero missing and zero extra vectors. The first real research run inspected five sources and produced 66 extracted link/price candidates with four failed requests.
+
+Generated credentials were imported into GC's encrypted default Environment profile with version history, preserving the existing values. The workspace username is edward. The initial root probe returned 401 while authentication was checked. The current entry page is a public sign-in landing page. The /workspace route and all data routes require authentication. Use /health and authenticated semantic checks to assess service operation.

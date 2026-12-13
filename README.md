@@ -2,7 +2,9 @@
 
 Find Ghanaian venues, food and experiences. Check what a listing is based on, record new evidence and see where the inventory is thin.
 
-[Open the private workspace](https://ghana-intelligence.createdliving1000.chatgpt.site) · [User guide](docs/workspace.md) · [API examples](docs/consumer-integration.md) · [Operations](docs/deployment-and-distribution.md) · [Tests](validation/README.md)
+[Open the live research workspace](https://ghana.128-140-12-62.sslip.io/) · [User guide](docs/workspace.md) · [API examples](docs/consumer-integration.md) · [Operations](docs/deployment-and-distribution.md) · [Tests](validation/README.md)
+
+The live service runs the full API, research worker, PostgreSQL and Milvus on the GroundControl primary server. Sign in as edward with WORKSPACE_PASSWORD from its encrypted Environment panel. Use /health for an unauthenticated health check.
 
 ## Try it
 
@@ -16,7 +18,7 @@ The December 12, 2026 import has 24 places, 12 named cities and towns, 18 source
 
 | Runtime | Retrieval | Data and writes |
 | --- | --- | --- |
-| [Private web app](https://ghana-intelligence.createdliving1000.chatgpt.site) | Keyword, menu filters and saved Milvus topic rankings | The owner adds places and reviews profiles. D1 stores submissions and decisions. |
+| [Snapshot app](https://ghana-intelligence.createdliving1000.chatgpt.site) | Keyword, menu filters and saved Milvus topic rankings | The owner adds places and reviews profiles. D1 stores submissions and decisions. |
 | [Full service](docs/deployment-and-distribution.md#start-the-full-service) | Per-query multilingual embeddings, Milvus Standalone, SQL filters and rank fusion | PostgreSQL, worker, research goals, evidence review and media intake |
 | [Single-container search](docs/deployment-and-distribution.md#run-a-read-only-search-container) | Per-query multilingual embeddings and Milvus Lite | Read-only. Rebuilds PostgreSQL and vectors from the bundled inventory at boot. |
 

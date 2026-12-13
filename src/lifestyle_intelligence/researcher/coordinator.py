@@ -1,10 +1,17 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from lifestyle_intelligence.models import (
-    ExtractedClaim, GoalStatus, ResearchFinding, ResearchGoal, ResearchRun,
-    ReviewStatus, RunStatus, SourceObservation,
+    ExtractedClaim,
+    GoalStatus,
+    ResearchFinding,
+    ResearchGoal,
+    ResearchRun,
+    ReviewStatus,
+    RunStatus,
+    SourceObservation,
 )
 from lifestyle_intelligence.researcher.tools import ResearchTool
 
@@ -18,11 +25,22 @@ class ResearchCoordinator:
         if goal is None:
             raise ValueError("Research goal no longer exists")
         run.status = RunStatus.running
-        run.started_at = run.started_at or datetime.now(timezone.utc)
+        run.started_at = run.started_at or datetime.now(UTC)
         goal.status = GoalStatus.running
         session.commit()
         try:
-            findings = self.tool.research(goal.title, goal.description, goal.scope)
+            scope = dict(goal.scope)
+            if not scope.get("source_urls"):
+                from lifestyle_intelligence.models import KnowledgeEntity
+                area = str(scope.get("area") or "Ghana").casefold()
+                seeds = []
+                for entity in session.scalars(select(KnowledgeEntity).where(KnowledgeEntity.status == "active").order_by(KnowledgeEntity.entity_type, KnowledgeEntity.canonical_name)):
+                    location = " ".join(str(v) for v in entity.location.values()).casefold()
+                    if area not in location and area != "ghana":
+                        continue
+                    seeds.extend(entity.attributes.get("sources", []))
+                scope["source_urls"] = list(dict.fromkeys(seeds))[:12]
+            findings = self.tool.research(goal.title, goal.description, scope)
             for item in findings:
                 finding = ResearchFinding(
                     run_id=run.id, subject=item.subject, finding_type=item.finding_type,
@@ -42,7 +60,7 @@ class ResearchCoordinator:
                             "confidence": item.confidence,
                             "extracted_attributes": item.attributes,
                         },
-                        observed_at=datetime.now(timezone.utc),
+                        observed_at=datetime.now(UTC),
                     )
                     session.add(observation)
                     session.flush()
@@ -59,6 +77,11 @@ class ResearchCoordinator:
                         confidence=item.confidence,
                         review_status=ReviewStatus.needs_review,
                     ))
+            errors = getattr(self.tool, "errors", [])
+            if errors:
+                session.add(ResearchFinding(run_id=run.id, subject="Research request failures",
+                            finding_type="research_warning", content="\n".join(errors[:20]),
+                            confidence=0.0, review_status=ReviewStatus.needs_review.value))
             run.progress = 100
             run.summary = f"Collected {len(findings)} source-backed result(s); claims require review. {len(getattr(self.tool, 'errors', []))} discovery or page requests failed."
             run.status = RunStatus.completed
@@ -68,6 +91,6 @@ class ResearchCoordinator:
             run.error = f"{type(exc).__name__}: {exc}"[:2000]
             goal.status = GoalStatus.failed
         finally:
-            run.finished_at = datetime.now(timezone.utc)
+            run.finished_at = datetime.now(UTC)
             session.commit()
         return run
