@@ -1,0 +1,51 @@
+#intake {
+  display: grid;
+  gap: 1.25rem;
+  max-width: 52rem;
+  margin: auto;
+}
+.fields {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: 1fr 1fr;
+}
+#intake textarea,
+#intake select {
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+  border: 1px solid #ccdad4;
+  border-radius: 10px;
+  padding: 12px;
+  color: #142f27;
+  background-color: white;
+}
+#intakeStatus:empty {
+  display: none;
+}
+details.panel {
+  margin-top: 1rem;
+}
+summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+#previous .between {
+  padding: 1rem 0;
+  border-bottom: 1px solid #dbe5df;
+}
+#previous button {
+  flex-shrink: 0;
+}
+#intake .between {
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+@media (max-width: 580px) {
+  .fields {
+    grid-template-columns: 1fr;
+  }
+}

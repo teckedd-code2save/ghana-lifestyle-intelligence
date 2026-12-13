@@ -29,6 +29,11 @@ def test_ghana_import_review_and_withdrawal(tmp_path):
             assert snapshot["totals"]["sources"] == 18
             assert snapshot["totals"]["approved_claims"] == 0
             assert snapshot["review_pipeline"]["needs_review"] == 24
+            catalogue = client.get("/api/knowledge/catalogue").json()
+            assert len(catalogue["groups"]["categories"]) == 24
+            assert any(x["name"] == "Toolo Beefy Jollof" and x["price_minor"] == 15000 for x in catalogue["groups"]["foods"])
+            assert catalogue["groups"]["menus"][0]["source_url"].endswith(".pdf#page=1")
+            assert "booking" in catalogue["empty"]
             path = "/api/entities/" + identifier("buka-osu")
             graph = client.get(path + "/graph").json()
             assert graph["menus"][0]["source_url"].endswith(".pdf#page=1")

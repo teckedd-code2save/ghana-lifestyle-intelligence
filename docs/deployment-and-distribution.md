@@ -1,75 +1,125 @@
-# Deployment and distribution
+# Deployment and operations
 
-## Product boundary
+## Open the private app
 
-Ghana Lifestyle Intelligence is a standalone knowledge service.
+[The deployed workspace](https://ghana-intelligence.createdliving1000.chatgpt.site) uses owner-only sign-in. Keep that policy in place. Its worker trusts the hosting access boundary and shares one database across the allowed audience. The custom request header on writes is a browser safeguard, not a user identity.
 
-- The Agent Researcher builds and maintains the knowledge base from reusable research goals.
-- The Lifestyle Agent consumes the resulting knowledge to answer discovery and planning requests.
-- The curation workspace is the human control surface for reviewing, correcting and flagging information.
+The deployed worker serves HTML, styles, JavaScript and its own API. The DB binding points to D1 tables `submissions` and `decisions`. The checked-in seed is separate from owner records. Download the JSON in Coverage before upgrades. This is an inspection export, not an automated restore or synchronization mechanism. Keep it out of Git.
 
-The Lifestyle Agent must not need to know which search, browser, extraction or embedding provider produced a record.
+### Rebuild and test the private distribution
 
-## Runtime shape
+Use Linux x86-64, Python 3.12 as a non-root user, Node 24 and network access for the initial model download. Use a clean checkout.
 
-Keep the first release a modular application, not a fleet of microservices.
+```bash
+python3.12 -m venv .venv
+. .venv/bin/activate
+pip install -e '.[dev,validation]'
+python edge/export.py
+cd edge
+node build.mjs
+node test.mjs
+PORT=18080 node preview.mjs
+```
 
-- Research API and curation workspace: one application process.
-- PostgreSQL: canonical records, research goals/runs, source observations, claims, review decisions, freshness state and audit history. Use PostGIS and pg_trgm for geographic and duplicate matching.
-- Source/media storage: original pages, documents and images live in object storage or an equivalent durable file store. PostgreSQL stores metadata and references.
-- Vector index: a replaceable derived index. Evaluate Milvus against PostgreSQL/pgvector using the actual search workload before making vector infrastructure mandatory. Vector rows carry canonical IDs and revisions; PostgreSQL remains authoritative.
-- Research execution: durable PostgreSQL-backed jobs. The web process accepts work and reports status; workers claim jobs with row locking and retry safely. Do not hold HTTP requests open while agents browse or extract.
-- Scheduler: enqueues due refresh work according to per-field freshness policies. It does not crawl every source on every scheduler tick.
+Open http://127.0.0.1:18080. The preview uses in-memory SQLite and loses edits when stopped. The exporter creates its own temporary inventory, binds Milvus Lite to loopback and fails on any vector ID mismatch. The generated inventory is ignored by Git. The test exercises source validation, duplicates, review, filtering, archive, reopen and export with temporary data.
 
-Do not introduce Kafka, Kubernetes, Redis or a separate service per workflow at this stage.
+For release, keep the existing private Site identity, D1 binding and migration history. Copy the edge sources, generated inventory and drizzle directory into the Site checkout and copy `src/lifestyle_intelligence/static` as `static`. Run the build and tests there. Package the Worker module at `dist/server/index.js` with the hosting manifest and migrations. Publish to the existing owner-private project. Verify the sign-in boundary, Coverage and both searches from the README. Roll back by deploying the previous known-good version against a compatible schema. Never edit a previously applied migration.
 
-## Deployment contract
+## Start the full service
 
-The service must be deployable independently of a specific cloud, search vendor or agent framework.
+Use Docker Compose v2. Reserve local ports 8000, 19530 and 9091. Set APP_PORT in the shell to change the HTTP port. For a new long-lived installation, store random, URL-safe POSTGRES_PASSWORD and MINIO_ROOT_PASSWORD values in a private environment file outside version control. Changing these strings alone does not rotate an existing database password.
 
-- Package the application as a versioned container image.
-- Keep configuration in environment variables and secrets in the deployment platform's secret store.
-- Keep PostgreSQL, object storage and vector infrastructure private to the application network.
-- Persist database and source/media data independently of container lifetimes.
-- Expose a health endpoint and version/build information for runtime checks.
-- Provide database migrations, backup/restore instructions, structured logs and worker/scheduler health before calling a deployment production-ready.
-- Run the same application image locally, in a test environment and in production; change configuration, not source code.
-- CI validates tests, image build and Compose configuration. Releases are versioned and traceable to a source commit.
+```bash
+docker compose --profile vector config -q
+docker compose --profile vector up -d --build --wait
+docker compose exec -T app python -m lifestyle_intelligence.ghana
+docker compose --profile vector ps
+curl -fsS http://127.0.0.1:8000/api/knowledge/index-status
+```
 
-The current Compose file is a development/test topology. It is not a production deployment recipe until secrets, migrations, backups, storage, access controls and operational checks are in place.
+Initial downloads include the containers and multilingual model. The database and media volumes persist across restarts. Import again to verify zero new records. Inspect any conflicts manually. Without the vector profile, research and SQL search can run but vector jobs will retry and fail unless MILVUS_URI identifies a reachable compatible service.
 
-## Distribution and consumers
+| Setting | Operational effect |
+| --- | --- |
+| APP_PORT | Host loopback HTTP port, default 8000 |
+| MILVUS_URI, MILVUS_TOKEN | Same dedicated target for the API and worker. Default internal address is http://milvus:19530. |
+| MILVUS_COLLECTION | Keep separate per environment and model revision. |
+| SEMANTIC_MIN_COSINE | Candidate similarity floor. Default 0.35. Tune on held-out queries. |
+| RESEARCH_POLL_SECONDS | Worker idle delay, default three seconds. |
+| MEDIA_DIR, FASTEMBED_CACHE_PATH | Compose mounts /data/media and /data/models. Preserve originals and rebuild the model cache if necessary. |
 
-Distribution means other applications and agents can consume the maintained knowledge without coupling to internal tables.
+The stock Compose API trusts its caller. Do not expose the ports to the internet. For remote administration use an authenticated tunnel to loopback. Before a shared release add role enforcement, request quotas, controlled research egress, schema migrations and monitoring. Restrict secrets to the runtime. Keep PostgreSQL, Milvus, etcd and MinIO private.
 
-1. **REST API** is the stable application integration surface. It exposes search, entity details, menus/catalogues, booking capabilities, events, source freshness and review-safe metadata.
-2. **MCP server** exposes a focused set of tools over the same application services. It is an adapter over the REST/domain layer, not a second implementation of business logic.
-3. **Human workspace** supports research-goal management and curation. Public contributions and reports enter a review queue; they do not write approved facts directly.
-4. **Future exports** may provide documented snapshots or feeds where licensing permits. Do not distribute scraped source material or media without rights to do so.
+## Run a read-only search container
 
-The Lifestyle Agent consumes the API/MCP contract. It must not connect directly to the researcher's database or Milvus collection.
+This option is for an isolated CPU host with temporary disk. Build from the repository root on Linux x86-64. It downloads model weights at build time. The non-root process creates a password-protected PostgreSQL instance on loopback, runs Milvus Lite, imports the public seed and audits membership before accepting traffic. It rejects administrative routes and writes. A restart rebuilds the seed. Do not use it to store user work.
 
-## Security and trust boundaries
+```bash
+docker build -f deploy/Dockerfile -t ghana-query .
+docker run -d --name ghana-query -p 127.0.0.1:7860:7860 ghana-query
+docker logs -f ghana-query
+```
 
-- Separate public read access, authenticated contribution, reviewer and administrator permissions.
-- Rate-limit public endpoints and validate all submitted URLs and uploaded files.
-- Never expose credentials, internal source fetch logs or private media URLs through public responses.
-- Keep source observations, extracted claims and approved facts distinct.
-- A source being discovered is not verification. Booking discovery is not booking submission or confirmation.
-- Respect source terms, robots policies, licensing and personal-data obligations.
-- Do not perform booking, ordering or messaging actions without explicit user approval.
+Leave the log stream with Ctrl-C. In another shell run `python3 validation/check_inventory.py http://127.0.0.1:7860`. Use port 7860 and GET /health for a private container host. Keep exactly one process per container. Run `bash deploy/smoke.sh` in the Python validation environment for an equivalent process check without Docker. Stop your test container with `docker stop ghana-query`.
 
-## Rollout gates
+## Diagnose a problem
 
-### Local integration
-Run the researcher, database and worker locally; exercise a goal from creation through evidence capture, review and retrieval.
+| Symptom | First check | Action |
+| --- | --- | --- |
+| Blank web inventory | Sign-in and GET /api/knowledge/coverage | Check the owner account and D1 binding. In Compose, run the import and check conflicts. |
+| Health passes but search is degraded | Inspect semantic_available and individual method labels | Check the model download, endpoint, credentials, disk and collection. Restart the affected process after fixing configuration. |
+| Queue stops draining | Run the commands below | Resolve the underlying error before retry. A retry is allowed only for a failed job. |
+| A listing is missing | Inspect review state, active status, branch and filters | Reopen decisions in the private app. In Compose, verify the source before explicitly reactivating an archived entity. |
+| Research returns little evidence | Inspect the run summary and provider responses | Review a permitted source manually. A blocked page supplies no facts. |
 
-### Shared test environment
-Deploy a tagged image with persistent storage, migrations, backup/restore verification, access controls and observability. Connect a test Lifestyle Agent through REST and MCP.
+```bash
+docker compose --profile vector logs --tail=100 researcher app milvus
+curl -fsS 'http://127.0.0.1:8000/api/knowledge/index-jobs?status=failed'
+docker compose exec -T researcher python -m lifestyle_intelligence.reconcile
+```
 
-### Public distribution
-Publish stable API/MCP documentation, versioning and compatibility rules. Add quotas, abuse controls, privacy disclosures and a source/media rights review before opening public access.
+Use `curl -fsS -X POST "http://127.0.0.1:8000/api/knowledge/index-jobs/$JOB_ID/retry"` with the failed job ID. For missing or extra IDs, confirm the collection is dedicated to this database, then run the audit with `--repair`. It reports the pre-repair difference and may exit 1. Wait for the queue to drain and rerun without the flag. A healthy audit reports zero missing and extra IDs.
 
-## Not decided by this document
+## Back up and recover Compose
 
-No production cloud, domain, hosting provider, paid acquisition vendor, public dataset licence or production vector engine is selected here. Those choices must follow the cost, workload, rights and deployment constraints rather than being silently assumed.
+Pause edits and take a consistent offline copy of PostgreSQL and media together. Run from a trusted shell, outside any deployment in progress. Choose a new private backup directory. Copy it to protected off-host storage.
+
+```bash
+set -eu
+umask 077
+backup="$HOME/ghana-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -m 700 "$backup"
+git rev-parse HEAD > "$backup/revision"
+docker compose stop researcher app
+trap 'docker compose --profile vector start app researcher' EXIT
+docker compose exec -T postgres pg_dump -U lifestyle -Fc lifestyle > "$backup/database.dump"
+docker compose cp app:/data/media "$backup/media"
+docker compose exec -T postgres pg_restore -l < "$backup/database.dump" > "$backup/contents"
+docker compose --profile vector start app researcher
+trap - EXIT
+```
+
+Restore only into an empty, isolated project on a separate host with the recorded revision. Keep all writers stopped during restore. Point to a **new** dedicated Milvus collection. Use an unused local port if needed. Set backup to the directory containing the dump and media.
+
+```bash
+export COMPOSE_PROJECT_NAME=ghana_restore
+export MILVUS_COLLECTION=ghana_restore_01
+docker compose --profile vector up -d --wait postgres etcd minio milvus
+docker compose exec -T postgres pg_restore -U lifestyle -d lifestyle --no-owner --exit-on-error < "$backup/database.dump"
+docker compose create app
+docker compose cp "$backup/media/." app:/data/media/
+docker compose --profile vector up -d --build --wait
+docker compose exec -T app python -m lifestyle_intelligence.semantic_reindex
+```
+
+Wait for the worker, rerun the audit, compare record counts to the backup and inspect a source file and a known query. Rehearse before relying on this procedure. The CI restart test verifies volume persistence only. It does not exercise a full disaster recovery.
+
+## GroundControl deployment
+
+Use compose.server.yaml for the complete authenticated workspace on the approved primary host. This file starts Milvus without a profile, keeps the vector and database ports internal, and publishes HTTP on 127.0.0.1:8146 for the reverse proxy. Generate POSTGRES_PASSWORD, MINIO_ROOT_PASSWORD and WORKSPACE_PASSWORD through GroundControl. The seeded inventory imports idempotently on app start. Persistent volumes retain review decisions and research evidence.
+
+The initial deployment attempt on December 13, 2026 reserved deployment 23 but stopped during creation_preflight with an uncertain result. No runtime configuration or public endpoint was recorded. Inspect that target and any prepared files before recovery. Reusing the original operation key returns the recorded operation. Do not create another target to bypass an uncertain outcome.
+
+After recovery, check all containers, then authenticate to the workspace and run a research topic. Confirm source findings, pending claims, a menu or booking link, named coverage, live semantic retrieval and vector membership. The automated tests use temporary infrastructure. They do not establish successful remote research on this host.
+
+Creation diagnosis found that the two custom services lacked explicit registry image names. The server Compose file now names both GHCR images for GroundControl delivery. The primary host has 4 GB RAM and also runs other applications. Service memory and CPU limits bound this staging workload, and embeddings use two CPU threads. Monitor memory, restarts and response time during acceptance. No capacity upgrade or change to other deployments is part of this release.

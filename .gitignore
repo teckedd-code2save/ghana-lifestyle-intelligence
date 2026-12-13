@@ -9,3 +9,4 @@ build/
 
 media/
 *.db
+/edge/inventory.json

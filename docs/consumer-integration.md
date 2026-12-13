@@ -1,57 +1,67 @@
-# Consumer integration contract
+# Search and curation API
 
-## Purpose
+Use the [local interactive schema](http://127.0.0.1:8000/docs) after [starting Compose](deployment-and-distribution.md). The full REST contract is currently unversioned. Consumers should depend on the search response and place details only. Keep curation routes private.
 
-The Agent Researcher is the knowledge producer. Lifestyle Agent and other approved consumers are knowledge clients. Consumers integrate through supported interfaces, never by reading internal database tables.
+## Search examples
 
-## Implemented REST surface
+```bash
+base=http://127.0.0.1:8000
+curl -fsSG "$base/api/knowledge/search" \
+  --data-urlencode 'q=a place to listen to a live band' \
+  --data-urlencode 'city=Accra' --data-urlencode 'entity_type=restaurant'
+curl -fsSG "$base/api/knowledge/search" \
+  --data-urlencode q=jollof --data-urlencode area=Osu \
+  --data-urlencode currency=GHS --data-urlencode max_price_minor=16000
+```
 
-The consumer-facing discovery interface is deliberately consolidated:
+The second request returns a menu item with these selected fields on the original seed. Additional fields, including IDs and scores, are omitted here.
 
-- `GET /api/knowledge/search?q=...`: the single search entry point. It combines keyword retrieval, multilingual semantic retrieval, structured menu-item/event matches, and canonical entity results. Optional `city`, `area`, `entity_type`, `min_price_minor`, `max_price_minor`, `currency`, `starts_after` and `starts_before` filters constrain structured results. Each result identifies its record kind and retrieval sources. City and area use their own fields. A geographic or type constraint requires a matching active link for claim results. Price and date filters exclude free-text claims. Dated searches exclude menus and require a matching event within the inclusive range. A venue budget match means at least one qualifying price, not that every offering fits the budget.
-- `GET /api/knowledge/coverage`: live inventory and coverage metrics, including entity types, location coverage, catalogue/pricing coverage, evidence review state, geography and indexing queue health.
-- `GET /api/entities/{id}/graph`: retrieve one entity with relationships, menus/items/variants, contacts, booking capabilities and events.
+```json
+{
+  "query": "jollof",
+  "results": [{
+    "kind": "menu_item",
+    "retrieval_sources": ["structured"],
+    "record": {
+      "name": "Toolo Beefy Jollof",
+      "currency": "GHS",
+      "price_minor": 15000,
+      "availability": "unknown",
+      "entity": {"canonical_name": "Buka Restaurant & Bar"}
+    }
+  }]
+}
+```
 
-Research and curation operations remain separate from consumer discovery:
+| GET /api/knowledge/search | Meaning |
+| --- | --- |
+| q | Required text, 2–500 characters. Whitespace-only queries fail validation. |
+| city, area | Separate case-insensitive locality and neighbourhood constraints. Osu goes in area. |
+| entity_type | Exact category such as restaurant, museum, nature or heritage. |
+| min_price_minor, max_price_minor, currency | Inclusive nonnegative integers and a three-letter currency. Supply GHS when filtering in pesewas. |
+| starts_after, starts_before | Inclusive ISO 8601 event start bounds. Use UTC with Z. Dated searches exclude menus. |
+| limit | 1–100 results, default 20. |
 
-- `POST /api/observations` and `POST /api/observations/{id}/claims`: record source-backed findings.
-- `GET /api/claims` and `PATCH /api/claims/{id}/review`: inspect and curate extracted claims.
-- `GET /api/claims/{id}/entity-candidates` and `POST /api/entities/{id}/claims`: suggest and explicitly link evidence.
-- `GET /api/knowledge/index-status`, `GET /api/knowledge/index-jobs`, and `POST /api/knowledge/index-jobs/{id}/retry`: operational indexing administration.
-- Research-goal and run endpoints manage discovery work. They are not part of the Lifestyle Agent's search contract.
-- `GET /docs`: interactive OpenAPI contract.
+A price-constrained venue has at least one qualifying offering. Only display a particular price when the returned item or event supports it. Time and price constraints exclude unstructured claims. With location or category filters, a claim needs an eligible linked entity.
 
-PostgreSQL remains authoritative. Milvus is an internal retrieval projection and is never exposed to consumers. Search results are hydrated from current approved claims and active entities. A semantic outage degrades search to keyword and structured retrieval rather than making the entire search unavailable.
+Read each result’s `kind`, `id`, `record`, `retrieval_sources` and `retrieval_score`. Handle entity, claim, menu_item, menu_variant and event separately. For an entity use its own ID. For an item use `record.entity.id` with `GET /api/entities/{id}/graph`. A 200 response with an empty results array means no eligible match. A 422 means invalid input. A 200 with `semantic_available=false` means keyword and structured fallback in Compose. Inspect individual retrieval methods for evidence of a vector hit.
 
-## MCP tool surface
+## Operate the full service
 
-The MCP adapter should expose the same domain capabilities as narrow tools:
+| Action | Routes |
+| --- | --- |
+| Check process and inventory | GET /health, GET /api/knowledge/coverage, GET /api/entities?limit=200&offset=0 |
+| Create research and start it | POST /api/goals, POST /api/goals/{id}/start |
+| Follow work | GET /api/goals/{id}/runs, GET /api/runs/{id}, GET /api/runs/{id}/findings |
+| Record evidence | POST /api/observations, POST /api/observations/{id}/claims, GET /api/sources/{id}/freshness |
+| Link evidence | GET /api/claims/{id}/entity-candidates, POST /api/entities/{id}/claims |
+| Review | GET /api/claims?review_status=needs_review, PATCH /api/claims/{id}/review |
+| Create catalogue data | POST /api/entities, POST /api/entities/{id}/menus, POST /api/menus/{id}/items, POST /api/menu-items/{id}/variants |
+| Check duplicates | GET /api/entities/{id}/duplicate-candidates. Inspect each branch before using the merge route. |
+| Inspect indexing | GET /api/knowledge/index-status, GET /api/knowledge/index-jobs?status=failed, POST /api/knowledge/index-jobs/{id}/retry |
 
-- `search_ghana_lifestyle`: search canonical knowledge using location, category, occasion, budget and supported filters.
-- `get_lifestyle_entity`: retrieve one canonical entity and its branches.
-- `get_menu_and_prices`: retrieve a catalogue with currency, listed/availability state, source and last-verified timestamps.
-- `get_booking_options`: retrieve actionable booking channels and inspection state.
-- `search_events`: find events by place, date range and type.
-- `report_information`: submit a correction or flag for human review.
+For a research goal, send JSON such as `{"title":"Museum opening hours","scope":{"area":"Kumasi","topic":"Museum opening hours"},"target_schema":["source","finding"]}`. Use the returned goal ID to start a run. Inspect the source before sending a review body such as `{"status":"approved","note":"Checked against the venue website"}`. Approval of extracted text does not create structured prices. Record these separately with currency, observation date and source.
 
-Research administration tools such as creating goals or starting refreshes must be separately permissioned from consumer search tools. MCP is a planned adapter, not yet implemented in this branch.
+## Private app differences
 
-## Response trust metadata
-
-Target fields for the future versioned adapter include the following. Current responses vary by kind.
-
-- canonical ID and revision
-- source references and observed timestamps
-- field verification state and last-verified time
-- confidence or review state where disclosure is appropriate
-- availability state: listed, reported available, unavailable, or unknown
-
-Do not collapse listed price into current price, discovered URL into working booking path, or form submission into confirmed reservation.
-
-## Compatibility
-
-- Version REST and MCP contracts before external production distribution.
-- Keep stable canonical IDs across revisions and merges.
-- Treat vector search as an implementation detail. The unified search endpoint combines FastEmbed plus optional Milvus with PostgreSQL-backed keyword and structured retrieval; consumers never receive raw Milvus IDs.
-- Return explicit unknown or stale states rather than guessing.
-- Document pagination, filtering, rate limits, errors and deprecation before external distribution.
+The private web app uses the same search path within its authenticated origin. It reports `semantic_available=false` and labels precomputed topic hits `milvus_snapshot`. It supports the seeded menu, browse, profile review, source-linked submissions via POST /api/places, and GET /api/export. It contains no scheduled events. Use the UI for writes. It has no public client credential and does not expose the full research interface. There is no MCP adapter in this release.

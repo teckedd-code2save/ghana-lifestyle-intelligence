@@ -1,0 +1,68 @@
+<div class="intro">
+  <div>
+    <h1>Add a place</h1>
+    <p>
+      Check the source, then submit a listing for review. Approved places appear
+      in Explore.
+    </p>
+  </div>
+</div>
+<form id="intake" class="panel">
+  <div class="fields">
+    <label
+      >Place name<input
+        name="name"
+        minlength="2"
+        maxlength="150"
+        required
+        placeholder="Venue or attraction"
+    /></label>
+    <label
+      >Category<select name="type">
+        <option value="restaurant">Restaurant</option>
+        <option value="nature">Nature</option>
+        <option value="heritage">Heritage</option>
+        <option value="museum">Museum</option>
+        <option value="gallery">Gallery</option>
+        <option value="cafe">Café</option>
+        <option value="market">Market</option>
+        <option value="other">Other</option>
+      </select></label
+    >
+    <label
+      >City or town<input
+        name="city"
+        required
+        minlength="2"
+        maxlength="100"
+        placeholder="Accra"
+    /></label>
+    <label
+      >Area (optional)<input name="area" maxlength="100" placeholder="Osu"
+    /></label>
+  </div>
+  <label
+    >Source link<input
+      name="source"
+      required
+      type="url"
+      pattern="https://.+"
+      placeholder="https://"
+      maxlength="1500"
+  /></label>
+  <label
+    >What does the source confirm?<textarea
+      name="description"
+      required
+      minlength="8"
+      maxlength="1000"
+      rows="3"
+      placeholder="Describe the experience in your own words."
+    ></textarea>
+  </label>
+  <div class="between">
+    <button class="primary">Send for review</button
+    ><a href="#review">Open review queue</a>
+  </div>
+  <p role="status" id="intakeStatus"></p>
+</form>

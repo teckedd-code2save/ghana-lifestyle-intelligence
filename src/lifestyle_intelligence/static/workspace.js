@@ -337,9 +337,22 @@ $("results").onclick = async (ev) => {
   $("details").scrollTop = 0;
   if (!e.canonical_name) return;
   try {
-    const graph = await api("entities/" + e.id + "/graph");
+    const [graph, evidence] = await Promise.all([
+      api("entities/" + e.id + "/graph"),
+      api("entities/" + e.id + "/evidence")
+    ]);
+
     if (count !== modal) return;
-    let html = "";
+    let html = evidence.map(f => {
+      const a = f.attributes;
+      const links = [["Menu", a.menu_links], ["Booking", a.booking_links], ["Experience", a.experience_links]];
+      return '<div class="panel"><p class="note">' + esc(human(f.review)) + ' · Source checked ' + esc(f.observed_at.slice(0,10)) + '</p>' +
+        links.map(([title, rows]) => (rows||[]).map(x => '<p>'+link(x.url,title+' · '+(x.label||'Open'))+'</p>').join('')).join('') +
+        (a.listed_prices||[]).map(x => '<p>'+esc(x.context)+'</p>').join('') +
+        (a.form_fields?.length ? '<p>Form fields · '+a.form_fields.map(x=>esc(x.label||x.type)+(x.required?' (required)':'')).join(', ')+'</p>':'') +
+        '<details><summary>Source extract</summary><p>'+esc(f.excerpt)+'</p>'+link(f.source_url,'Inspect source')+'</details></div>';
+    }).join("");
+
     for (const menu of graph.menus) {
       html +=
         "<h3>" +
@@ -417,7 +430,17 @@ $("details").onclick = (e) => {
   )
     $("details").close();
 };
+async function knowledgeDetails() {
+  const data = await api("knowledge/catalogue");
+  const group = (name, rows) => '<details class="panel"><summary>'+esc(human(name))+' · '+rows.length+'</summary>' +
+    rows.map(x=>'<p><button class="link" data-knowledge="'+esc(x.entity_id)+'">'+esc(x.name)+'</button> · '+esc(x.place)+(x.price_minor!=null?' · '+esc(price(x)):'')+(x.status?' · '+esc(x.status):'')+'</p>').join('')+'</details>';
+  $("knowledgeDetails").innerHTML = Object.entries(data.groups).map(([name,rows])=>group(name,rows)).join('') +
+    '<p class="note">No structured records yet for '+esc(data.empty.map(human).join(', '))+'. Pending source findings appear separately.</p>' +
+    '<details class="panel"><summary>Research findings · '+data.findings.length+'</summary>'+data.findings.map(x=>'<p>'+esc(human(x.kind))+' · '+esc(x.subject)+' · '+esc(human(x.review))+'<br>'+link(x.value.url||x.source_url,x.value.label||x.value.context||'Inspect source')+'</p>').join('')+'</details>';
+}
 async function coverage() {
+  if ($("knowledgeDetails")) knowledgeDetails().catch(e=>notify(e.message));
+
   const data = await api("knowledge/coverage"),
     t = data.totals,
     g = data.geography,
@@ -738,3 +761,16 @@ async function route() {
 }
 window.addEventListener("hashchange", route);
 route();
+
+if ($("knowledgeDetails")) $("knowledgeDetails").onclick = async ev => {
+ const id=ev.target.dataset.knowledge;
+ if(!id)return;
+ const e=await api("entities/"+id);
+ rows=[{kind:"entity",id:e.id,record:e}];
+ visible=12;
+ location.hash="explore";
+ await loadPlaces();
+ $("q").value=e.canonical_name;
+ await lookup();
+ document.querySelector(".row")?.click();
+};
