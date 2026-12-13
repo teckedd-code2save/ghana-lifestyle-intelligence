@@ -50,3 +50,13 @@ docker compose exec -T app python -m lifestyle_intelligence.workspace_import --a
 New submissions enter PostgreSQL only after approval. Later withdrawals archive them and queue vector removal. The original source-listed imports remain searchable when reopened. A subsequent run with the same export should return an empty changes array. Older decisions cannot overwrite newer reviews. Conflicting profile contents, local archives and possible duplicates require manual resolution. The command leaves menu data unchanged.
 
 Wait for indexing to finish, run `docker compose exec -T researcher python -m lifestyle_intelligence.reconcile` and query the new place by name. This transfer is manual and one-way. It does not publish private additions in the public Git repository or send changes from PostgreSQL back to the private app.
+
+## Full research workspace
+
+The Python service provides Research, Review, Explore and Coverage together. Start a broad topic with a location. Research fans out into discovery, menus and listed prices, reservation and contact information, and experiences. It deduplicates discovered URLs and inspects up to twelve actionable links with three concurrent requests. Failed requests are counted in the run summary. Source claims remain pending.
+
+Place details show extracted menu, booking and experience links, listed-price context, detected form fields, source text, observation date and review state. Link claims explicitly to a venue through Review. Same-site name matching can suggest evidence on place details but does not approve or merge it. PDF text extraction and English OCR are supported within the research size limit. Booking forms are inspected without submission.
+
+Coverage includes an **Explore what we know** section. Expand categories, menus, named foods, places offering experiences, interests, events or booking methods. Select a row to open its place. Unreviewed extracted links and prices appear in a separate research findings list. Categories with no structured data are identified. Experience listings currently use non-restaurant place descriptions. Detailed experience taxonomy and food extraction into structured menu records still require curation.
+
+Server deployment uses compose.server.yaml. All six services start, including the worker and Milvus dependencies, with persistent volumes. The app binds to loopback port 8146 and requires HTTP Basic authentication with username edward and the generated WORKSPACE_PASSWORD stored in GroundControl. The health endpoint remains accessible for the reverse proxy. Use HTTPS for the workspace. GroundControl must finish its preparation, image delivery and release operations before a URL is usable.

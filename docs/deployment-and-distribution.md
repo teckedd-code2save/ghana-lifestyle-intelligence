@@ -113,3 +113,11 @@ docker compose exec -T app python -m lifestyle_intelligence.semantic_reindex
 ```
 
 Wait for the worker, rerun the audit, compare record counts to the backup and inspect a source file and a known query. Rehearse before relying on this procedure. The CI restart test verifies volume persistence only. It does not exercise a full disaster recovery.
+
+## GroundControl deployment
+
+Use compose.server.yaml for the complete authenticated workspace on the approved primary host. This file starts Milvus without a profile, keeps the vector and database ports internal, and publishes HTTP on 127.0.0.1:8146 for the reverse proxy. Generate POSTGRES_PASSWORD, MINIO_ROOT_PASSWORD and WORKSPACE_PASSWORD through GroundControl. The seeded inventory imports idempotently on app start. Persistent volumes retain review decisions and research evidence.
+
+The initial deployment attempt on December 13, 2026 reserved deployment 23 but stopped during creation_preflight with an uncertain result. No runtime configuration or public endpoint was recorded. Inspect that target and any prepared files before recovery. Reusing the original operation key returns the recorded operation. Do not create another target to bypass an uncertain outcome.
+
+After recovery, check all containers, then authenticate to the workspace and run a research topic. Confirm source findings, pending claims, a menu or booking link, named coverage, live semantic retrieval and vector membership. The automated tests use temporary infrastructure. They do not establish successful remote research on this host.
