@@ -81,6 +81,18 @@ Amounts are in minor units: 16,000 pesewas is GH₵160. `semantic_available` ind
 
 See [workspace details](workspace.md) and [research limitations](researcher.md). The project still needs stronger deduplication, structured extraction and a more complete review/refinement workflow; the results are not a verified or complete catalogue.
 
+### Add a reviewed dish through the API
+
+Until the menu editor is available, use an inspected evidence record and verify the dish and price on its original source first. Find the evidence ID in `GET /api/claims?review_status=needs_review` and an existing place ID in `GET /api/entities`. Replace the placeholders below; omit `entity_id` only when creating a new place after checking for duplicates. This example uses fictional placeholders, not a claim about an actual menu.
+
+```sh
+curl -fsS -X POST 'http://127.0.0.1:8000/api/claims/REPLACE_CLAIM_ID/promote' \
+  -H 'Content-Type: application/json' \
+  -d '{"entity_id":"REPLACE_ENTITY_ID","name":"Place name","entity_type":"restaurant","city":"Accra","area":"Osu","items":[{"name":"Reviewed dish name","price_minor":12500,"currency":"GHS"}]}'
+```
+
+The request approves the evidence, links it to the place, records the item against that source observation, and queues indexing. It requires a successfully inspected source page. If the source has no verified price, omit `price_minor`. The response returns the entity and claim IDs; check the queue and then search for the dish. A menu created this way is labelled unverified and its availability unknown. This API does not by itself check that the supplied name or price is correct.
+
 ## 6. Stop, restart and update
 
 ```sh
