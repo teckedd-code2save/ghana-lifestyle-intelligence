@@ -39,3 +39,34 @@ def test_reviewed_source_creates_place_and_queues_vectors(tmp_path):
                 assert db.get(KnowledgeEntity,eid).status=="active"
     finally:
         app.dependency_overrides.pop(get_session)
+
+
+def test_bulk_review_transitions_and_refinement(tmp_path):
+    engine=create_engine(f"sqlite:///{tmp_path}/bulk.db")
+    Base.metadata.create_all(engine)
+    sessions=sessionmaker(bind=engine,autoflush=False,expire_on_commit=False)
+    with sessions.begin() as db:
+        rows=[]
+        for i in range(3):
+            claim=ExtractedClaim(subject=f"Source {i}",claim_type="web_research",
+                observation=SourceObservation(source_url=f"https://example.org/{i}"),
+                value={"extracted_attributes":{"page_inspected":True}})
+            db.add(claim)
+            rows.append(claim)
+        db.flush()
+        ids=[row.id for row in rows]
+    def provide():
+        with sessions() as db:
+            yield db
+    app.dependency_overrides[get_session]=provide
+    try:
+        with TestClient(app) as client:
+            result=client.post("/api/claims/bulk-review",json={"ids":ids[:2],"action":"approved"})
+            assert result.status_code==200 and result.json()["updated"]==2
+            result=client.post("/api/claims/bulk-review",json={"ids":[ids[2]],"action":"refine","note":"Need menu and location"})
+            assert result.json()["updated"]==1
+            claim=next(x for x in client.get("/api/claims?review_status=needs_review").json() if x["id"]==ids[2])
+            assert claim["value"]["refinement_note"]=="Need menu and location"
+            assert client.post("/api/claims/bulk-review",json={"ids":[ids[2]],"action":"refine"}).status_code==422
+    finally:
+        app.dependency_overrides.pop(get_session)

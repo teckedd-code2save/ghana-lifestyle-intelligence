@@ -1112,3 +1112,36 @@ from lifestyle_intelligence.promotion import Promotion
 def promote_evidence(claim_id: str, payload: Promotion, session: Session = Depends(get_session)):
     from lifestyle_intelligence.promotion import promote
     return promote(session, claim_id, payload)
+
+from pydantic import BaseModel, Field
+from typing import Literal
+
+
+class BulkReviewRequest(BaseModel):
+    ids: list[str] = Field(min_length=1, max_length=50)
+    action: Literal["approved", "rejected", "refine"]
+    note: str = Field(default="", max_length=2000)
+
+
+@router.post("/claims/bulk-review")
+def bulk_review(payload: BulkReviewRequest, session: Session = Depends(get_session)):
+    """Apply individual, audited transitions with explicit per-item failures."""
+    if payload.action == "refine" and not payload.note.strip():
+        raise HTTPException(422, "Describe what needs refinement")
+    updated, failed = 0, []
+    for claim_id in dict.fromkeys(payload.ids):
+        try:
+            if payload.action == "refine":
+                claim = session.get(ExtractedClaim, claim_id, with_for_update=True)
+                if claim is None:
+                    raise HTTPException(404, "Evidence not found")
+                claim.value = {**claim.value, "refinement_requested": True,
+                               "refinement_note": payload.note.strip()}
+                session.commit()
+            else:
+                review_claim(claim_id, ClaimReview(status=payload.action, note=payload.note or "Bulk review"), session)
+            updated += 1
+        except HTTPException as error:
+            session.rollback()
+            failed.append({"id": claim_id, "detail": error.detail})
+    return {"updated": updated, "failed": failed}

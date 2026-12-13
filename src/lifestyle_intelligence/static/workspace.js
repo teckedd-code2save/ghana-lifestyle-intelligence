@@ -582,9 +582,17 @@ async function review() {
         const value = c.value || {}, attrs = value.extracted_attributes || {};
         const urls = Array.isArray(value.sources) ? value.sources : [c.source_url];
         const sections = [["Menu", attrs.menu_links], ["Booking", attrs.booking_links], ["Experience", attrs.experience_links]];
-        return '<article class="panel"><h3>' + esc(c.subject) + '</h3><p class="note">' +
+        const checks = [
+          ["Place", !!value.location || !!attrs.place_name],
+          ["Location", !!value.location?.city],
+          ["Menu or dishes", !!(attrs.menu_links?.length || attrs.menu_items?.length)],
+          ["Listed prices", !!(attrs.listed_prices?.length || attrs.menu_items?.length)],
+          ["Booking", !!attrs.booking_links?.length],
+          ["Source", !!c.source_url]
+        ];
+        return '<article class="panel"><label><input type="checkbox" data-claim-select="' + esc(c.id) + '"> Select evidence</label><h3>' + esc(c.subject) + '</h3><p class="note">' +
           esc([human(c.claim_type),areaText(value.location),c.observed_at?.slice(0,10)].filter(Boolean).join(" · ")) +
-          '</p><div class="tags">' + urls.map((u,i)=>link(u,"Source "+(i+1))).join("") + '</div>' +
+          '</p>' + (value.refinement_requested ? '<p class="note">Needs refinement · '+esc(value.refinement_note)+'</p>' : '') + '<p class="note">Not identified on this page: ' + esc(checks.filter(x=>!x[1]).map(x=>x[0]).join(", ") || "none of the tracked fields") + '</p><div class="tags">' + urls.map((u,i)=>link(u,"Source "+(i+1))).join("") + '</div>' +
           sections.map(([name, entries]) => (entries || []).map(x => '<p>' + link(x.url,name + ' · ' + (x.label || 'Open')) + '</p>').join('')).join('') +
           (attrs.listed_prices || []).slice(0,8).map(x => '<p>' + esc(x.context) + '</p>').join('') +
           '<details><summary>Read source extract</summary><p>' + esc(value.description || value.text || JSON.stringify(value)) + '</p></details>' +
@@ -596,6 +604,8 @@ async function review() {
           '</div><div class="matches"></div></article>';
       }).join('') + '</details>'
     ).join('') || empty("No pending evidence.");
+    $("selectAllClaims").checked = false;
+    $("selectedCount").textContent = "0 selected";
   } catch (e) {
     box.innerHTML = empty(e.message);
   }
@@ -823,4 +833,32 @@ $("promoteForm").onsubmit = async ev => {
   } catch (error) {
     $("promoteError").textContent = error.message + " Check the source and look for a matching place.";
   } finally { button.disabled = false; }
+};
+
+$("selectAllClaims").onchange = ev => {
+ document.querySelectorAll("[data-claim-select]").forEach(x => x.checked = ev.target.checked);
+ updateSelected();
+};
+function updateSelected() {
+ $("selectedCount").textContent = document.querySelectorAll("[data-claim-select]:checked").length + " selected";
+}
+$("claims").addEventListener("change", updateSelected);
+$("bulkReview").onclick = async ev => {
+ const action = ev.target.dataset.bulk;
+ if (!action) return;
+ const ids = [...document.querySelectorAll("[data-claim-select]:checked")].map(x=>x.dataset.claimSelect);
+ if (!ids.length) { notify("Select evidence first."); return; }
+ if (action === "rejected" && !confirm("Reject selected evidence? Imported profiles in the selection will be archived.")) return;
+ let note = "";
+ if (action === "refine") {
+   note = prompt("What needs to be corrected or researched?");
+   if (!note?.trim()) return;
+ }
+ ev.target.disabled = true;
+ try {
+   const result = await api("claims/bulk-review", "POST", {ids, action, note});
+   notify(result.updated + " updated" + (result.failed.length ? " · " + result.failed.length + " could not be updated" : ""));
+   await Promise.all([review(),coverage()]);
+ } catch (error) { notify(error.message); }
+ finally { ev.target.disabled = false; }
 };

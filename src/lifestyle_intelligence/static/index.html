@@ -183,7 +183,14 @@
           <h2>Awaiting review</h2>
           <button class="quiet" id="refreshReview">Refresh</button>
         </div>
-        <div id="claims"></div>
+        <div class="panel" id="bulkReview">
+          <label><input type="checkbox" id="selectAllClaims"> Select all visible evidence</label>
+          <span id="selectedCount" class="note">0 selected</span>
+          <div class="filters"><button type="button" data-bulk="approved">Approve selected</button>
+          <button type="button" data-bulk="rejected">Reject selected</button>
+          <button type="button" data-bulk="refine">Needs refinement</button></div>
+          <p class="note">Approval indexes the evidence. Adding a place or structured menu is a separate step.</p>
+        </div><div id="claims"></div>
         <dialog id="promoteDialog" aria-labelledby="promoteTitle">
           <form id="promoteForm">
             <h2 id="promoteTitle">Add reviewed place</h2>
