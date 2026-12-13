@@ -22,7 +22,7 @@ with sync_playwright() as pw:
     page.fill("#budget", "160")
     page.fill("#area", "Osu")
     page.locator("#extra button").click()
-    page.get_by_text("Toolo Beefy Jollof", exact=True).first.click()
+    page.locator("#results").get_by_text("Toolo Beefy Jollof", exact=True).click()
     page.wait_for_selector('#info a[href*=".pdf"]')
     page.keyboard.press("Escape")
     page.click("#clear")
@@ -62,7 +62,7 @@ with sync_playwright() as pw:
         page.click('a[href="#explore"]')
         page.fill("#q", "Temporary Gallery")
         page.press("#q", "Enter")
-        page.get_by_text("Temporary Gallery", exact=True).first.click()
+        page.locator("#results").get_by_text("Temporary Gallery", exact=True).click()
         page.wait_for_selector("#info a")
     else:
         page.click("#topics button")

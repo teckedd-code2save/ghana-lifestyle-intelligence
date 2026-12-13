@@ -8,6 +8,7 @@ canonical PostgreSQL state before they are returned.
 from __future__ import annotations
 
 from functools import lru_cache
+import os
 from collections.abc import Sequence
 from typing import Protocol
 
@@ -36,6 +37,7 @@ class FastEmbedProvider:
         self.model = TextEmbedding(
             model_name=model_name or settings.embedding_model,
             providers=["CPUExecutionProvider"],
+            threads=int(os.getenv("FASTEMBED_THREADS", "2")),
         )
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
