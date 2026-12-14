@@ -1,7 +1,9 @@
 """Free public-web discovery and page inspection for Ghana lifestyle research."""
 from __future__ import annotations
 
+import os
 import ipaddress
+from lifestyle_intelligence.researcher import providers
 import json
 from decimal import Decimal, InvalidOperation
 from html import escape
@@ -210,19 +212,12 @@ def enrich(attrs, parser, url):
             seen.add(key)
 
 
-def off_language(text, language=""):
-    words = re.findall(r"\b\w+\b", text.casefold())
-    german = sum(w in {"und","der","die","das","ist","für","mit","auf","den","von","sie","sich","unser","unsere","öffnungszeiten","auch","wir","willkommen","nicht","oder","eine","ein","bei","mehr","zum","zur","ihre","sind","über"} for w in words)
-    english = sum(w in {"our","and","the","your","for","from","with","this","about","where","you","to"} for w in words)
-    return language == "de" or (german >= 3 and german > english)
-
-
 def relevant_source(title: str, text: str, url: str, goal: str, scope: dict) -> bool:
     """Require geographic and topical support for newly discovered sources."""
     host = (urlparse(url).hostname or "").removeprefix("www.")
     known = {(urlparse(u).hostname or "").removeprefix("www.")
              for u in scope.get("source_urls", []) if isinstance(u, str)}
-    if off_language(title + " " + text):
+    if not scope.get("_language_checked") and not providers.accepted(providers.language(text)):
         return False
     content = (title + " " + text).casefold()
     area = str(scope.get("area") or "Ghana").casefold()
@@ -246,7 +241,7 @@ def relevant_source(title: str, text: str, url: str, goal: str, scope: dict) -> 
 class LiveWebResearchTool:
     """Search public web results, inspect pages and extract candidate operational facts."""
 
-    name = "duckduckgo_live"
+    name = "ghana_web"
 
     def __init__(self, max_results: int = 6):
         self.max_results = max(1, min(max_results, 10))
@@ -331,14 +326,23 @@ class LiveWebResearchTool:
         query = f'"{area}" {topic[:180]}' + (" Ghana" if area.casefold() != "ghana" else "")
         search_url = "https://html.duckduckgo.com/html/?kl=wt-wt&q=" + quote_plus(query)
         parser = _SearchParser()
+        provider = scope.get("_provider", "DuckDuckGo")
+        if provider == "Tavily":
+            parser.results = providers.tavily(topic, area, os.environ["TAVILY_API_KEY"])
+        elif provider == "OpenStreetMap":
+            parser.results = providers.osm(topic, area)
+        if provider in ("Tavily", "OpenStreetMap") and not parser.results:
+            return []
         try:
-            html, _ = _read_url(search_url)
-            parser.feed(html)
+            if not parser.results:
+                html, _ = _read_url(search_url)
+                parser.feed(html)
         except (HTTPError, URLError, TimeoutError, ValueError, OSError) as error:
             self.errors.append(f"Discovery unavailable: {str(error)[:120]}")
         if not parser.results:
             # Independent discovery provider, with the same public-address checks.
             try:
+                provider = "Bing RSS"
                 xml, _ = _read_url("https://www.bing.com/search?format=rss&cc=GH&setlang=en&mkt=en-GH&q=" + quote_plus(query))
                 root = ElementTree.fromstring(xml)
                 parser.results = [{"url": item.findtext("link") or "",
@@ -352,7 +356,7 @@ class LiveWebResearchTool:
 
         findings: list[Finding] = []
         seen: set[str] = set()
-        for result in parser.results:
+        for result in parser.results[:10]:
             url = _unwrap_result_url(result.get("url", ""))
             if not url or url in seen or not _public_http_url(url):
                 continue
@@ -360,15 +364,14 @@ class LiveWebResearchTool:
             title = result.get("title") or urlparse(url).netloc
             snippet = result.get("snippet", "")
             inspected = ""
+            declared = ""
             attributes = self._extract_attributes(snippet, [], url)
             try:
                 page, final_url = _read_url(url)
                 page_parser = _TextParser()
                 page_parser.feed(page)
                 inspected = " ".join(page_parser.parts)[:12000]
-                if off_language(inspected, page_parser.language):
-                    self.errors.append("Skipped a German-language page")
-                    continue
+                declared = page_parser.language
                 title = page_parser.title.strip() or title
                 url = final_url
                 attributes = self._extract_attributes(inspected, page_parser.links, final_url)
@@ -382,7 +385,16 @@ class LiveWebResearchTool:
             excerpt = inspected or snippet
             if not excerpt:
                 continue
-            if not relevant_source(title, excerpt + " " + snippet, url, goal_title, scope):
+            code = providers.language(excerpt, declared)
+            if not providers.accepted(code):
+                self.errors.append(f"{provider} skipped language {code}")
+                continue
+            attributes.update(provider=provider, language=code)
+            if result.get("map_url"):
+                attributes["map_url"] = result["map_url"]
+                if not inspected:
+                    continue
+            if not relevant_source(title, excerpt + " " + snippet, url, goal_title, {**scope,"_language_checked":True}):
                 self.errors.append(f"Excluded unrelated discovery result: {url}")
                 continue
             findings.append(Finding(
@@ -406,11 +418,15 @@ class LiveWebResearchTool:
         self.errors = []
         dimensions = ["", "official website menus food dishes prices", "reservation booking contact opening hours", "experiences events activities"]
         tasks = [dict(scope, topic=f"{scope.get('topic') or goal_title} {dimension}") for dimension in dimensions]
+        if scope.get("_multi_provider"):
+            tasks.insert(0,dict(scope, _provider="OpenStreetMap"))
+            if os.getenv("TAVILY_API_KEY"):
+                tasks.insert(0,dict(scope, _provider="Tavily"))
         def discover(task):
             try:
                 return self._research_query(goal_title, description, task)
             except Exception as error:
-                self.errors.append(str(error)[:200])
+                self.errors.append(f"{task.get('_provider', 'Web discovery')} failed ({type(error).__name__})")
                 return []
         with ThreadPoolExecutor(max_workers=3) as pool:
             groups = [] if scope.get("targeted") and scope.get("source_urls") else list(pool.map(discover, tasks))
@@ -433,16 +449,17 @@ class LiveWebResearchTool:
                 parser = _TextParser()
                 parser.feed(html)
                 text = " ".join(parser.parts)[:12000]
-                if not text or off_language(text, parser.language):
-                    self.errors.append("Skipped an empty or German-language source")
+                code = providers.language(text, parser.language)
+                if not text or not providers.accepted(code):
+                    self.errors.append(f"Skipped empty page or language {code}")
                     return None
-                if url in scope.get("source_urls", []) and not scope.get("targeted") and not relevant_source(parser.title, text, final, goal_title, scope):
+                if url in scope.get("source_urls", []) and not scope.get("targeted") and not relevant_source(parser.title, text, final, goal_title, {**scope,"_language_checked":True}):
                     return None
-                if urlparse(final).hostname not in trusted and not relevant_source(parser.title, text, final, goal_title, scope):
+                if urlparse(final).hostname not in trusted and not relevant_source(parser.title, text, final, goal_title, {**scope,"_language_checked":True}):
                     return None
                 attrs = self._extract_attributes(text, parser.links, final)
                 enrich(attrs,parser,final)
-                attrs.update(page_inspected=True, form_fields=parser.fields[:40], research_query=goal_title)
+                attrs.update(provider="Direct website" if url in scope.get("source_urls", []) else "Linked page", language=code, page_inspected=True, form_fields=parser.fields[:40], research_query=goal_title)
                 return Finding(subject=(parser.title.strip() or label)[:300], finding_type="web_research", content=text, source_url=final, confidence=0.45, attributes=attrs)
             except (HTTPError, URLError, TimeoutError, ValueError, OSError) as error:
                 self.errors.append(f"{url}: {str(error)[:120]}")

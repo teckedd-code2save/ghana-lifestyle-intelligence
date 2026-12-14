@@ -106,3 +106,37 @@ def test_targeted_source_uses_schema_and_skips_german_followups(monkeypatch):
     assert result[0].attributes["menu_items"][0]["price_minor"] == 8950
     assert not web.relevant_source("Accra restaurant","Willkommen auf der Seite für unsere Gäste",
                                    "https://example.org/", "restaurant", {"source_urls":["https://example.org/"]})
+
+
+def test_language_policy_handles_untagged_french_english_and_dish_names():
+    from lifestyle_intelligence.researcher.providers import language, accepted
+    assert not accepted(language("Notre restaurant propose une sélection de plats pour toute la famille à Accra."))
+    assert not accepted(language("Restaurante", "es"))
+    assert accepted(language("Waakye, wele, shito GH₵120"))
+    assert accepted(language("Visit our restaurant for dinner with friends and family in Accra."))
+    assert accepted(language("Akwaaba","tw"))
+
+
+def test_web_api_and_open_map_results_are_inspected(monkeypatch):
+    from lifestyle_intelligence.researcher import providers
+    calls = []
+    def fetch(request):
+        calls.append(request.full_url)
+        if "tavily" in request.full_url:
+            return {"results":[{"title":"Accra restaurant","url":"https://kitchen.example/",
+                                "content":"Dining in Ghana"}]}
+        return {"elements":[{"type":"node","id":123,"tags":{"name":"Kitchen","amenity":"restaurant",
+                                   "website":"https://other.example/","addr:city":"Accra"}}]}
+    def read(url):
+        if "duckduckgo" in url or "bing.com" in url:
+            raise ValueError("unavailable")
+        return "<title>Kitchen</title><main>Visit our restaurant for dinner with friends in Accra</main>",url
+    monkeypatch.setattr(providers,"fetch",fetch)
+    monkeypatch.setattr(web,"_read_url",read)
+    monkeypatch.setattr(web,"_public_http_url",lambda u:True)
+    monkeypatch.setenv("TAVILY_API_KEY","fixture")
+    results=web.LiveWebResearchTool().research("Restaurants","",{"area":"Accra","_multi_provider":True})
+    assert len(calls)==2
+    assert {r.attributes["provider"] for r in results}=={"Tavily","OpenStreetMap"}
+    assert all(r.attributes["page_inspected"] for r in results)
+    assert any(r.attributes.get("map_url")=="https://www.openstreetmap.org/node/123" for r in results)

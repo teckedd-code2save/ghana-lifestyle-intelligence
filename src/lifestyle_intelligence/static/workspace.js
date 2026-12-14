@@ -619,7 +619,10 @@ function facts(c) {
   for (const [kind,key] of [["Menu","menu_links"],["Book or order","booking_links"],["Experience","experience_links"]])
     for (const x of a[key] || []) if (!entries.has(x.url)) entries.set(x.url,link(x.url,x.label || kind));
   const dishes = new Map((a.menu_items || []).map(x=>[x.name.toLowerCase()+"|"+x.price_minor,x]));
-  return '<div class="actions">'+[...entries.values()].join("")+'</div>'+
+  const details = [a.provider, a.language==="und"?"Language uncertain":a.language?.toUpperCase(), a.page_inspected?"Page inspected":"Snippet only"].filter(Boolean);
+  return (a.provider?'<p class="note">'+esc(details.join(" · "))+'</p>':"")+
+    (a.map_url?link(a.map_url,"© OpenStreetMap contributors"):"")+
+    '<div class="actions">'+[...entries.values()].join("")+'</div>'+
     [...dishes.values()].map(x=>'<div class="between"><span>'+esc(x.name)+'</span><b>'+esc(price(x))+'</b></div>').join("")+
     '<p class="note">'+esc([...(a.phones||[]),...(a.emails||[])].join(" · "))+'</p>';
 }
