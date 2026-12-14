@@ -24,6 +24,9 @@ def test_reviewed_source_creates_place_and_queues_vectors(tmp_path):
     app.dependency_overrides[get_session]=provide
     try:
         with TestClient(app) as client:
+            assert client.patch(f"/api/claims/{claim_id}/review",json={"status":"approved"}).is_success
+            approved=client.get("/api/knowledge/search", params={"q":"menu venue","result_type":"claim"}).json()
+            assert approved["results"][0]["id"]==claim_id
             payload={"name":"Example venue","entity_type":"restaurant","city":"Accra",
                      "items":[{"name":"Jollof rice","price_minor":15000}]}
             result=client.post(f"/api/claims/{claim_id}/promote",json=payload)
@@ -65,6 +68,7 @@ def test_bulk_review_transitions_and_refinement(tmp_path):
             assert result.status_code==200 and result.json()["updated"]==2
             result=client.post("/api/claims/bulk-review",json={"ids":[ids[2]],"action":"refine","note":"Need menu and location"})
             assert result.json()["updated"]==1
+            assert client.get("/api/runs/"+result.json()["runs"][0]).json()["status"]=="queued"
             claim=next(x for x in client.get("/api/claims?review_status=needs_review").json() if x["id"]==ids[2])
             assert claim["value"]["refinement_note"]=="Need menu and location"
             assert client.post("/api/claims/bulk-review",json={"ids":[ids[2]],"action":"refine"}).status_code==422

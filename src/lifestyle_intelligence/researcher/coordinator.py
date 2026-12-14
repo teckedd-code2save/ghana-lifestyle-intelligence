@@ -30,6 +30,8 @@ class ResearchCoordinator:
         session.commit()
         try:
             scope = dict(goal.scope)
+            scope.pop("_provider", None)
+            scope["_multi_provider"] = True
             if not scope.get("source_urls"):
                 from lifestyle_intelligence.models import KnowledgeEntity
                 area = str(scope.get("area") or "Ghana").casefold()
@@ -41,6 +43,8 @@ class ResearchCoordinator:
                     seeds.extend(entity.attributes.get("sources", []))
                 scope["source_urls"] = list(dict.fromkeys(seeds))[:12]
             findings = self.tool.research(goal.title, goal.description, scope)
+            created = 0
+            seen = set()
             for item in findings:
                 finding = ResearchFinding(
                     run_id=run.id, subject=item.subject, finding_type=item.finding_type,
@@ -64,6 +68,19 @@ class ResearchCoordinator:
                     )
                     session.add(observation)
                     session.flush()
+                    # Keep every observation, but identical pages do not undo a decision.
+                    def signature(text, attributes):
+                        return (text.split("Extracted text: ")[-1].strip(),
+                                {k:v for k,v in attributes.items() if k not in {"research_query","provider","language","map_url"}})
+                    key = (item.source_url.rstrip("/"), item.content)
+                    prior = session.scalars(select(ExtractedClaim).join(ExtractedClaim.observation)
+                        .where(SourceObservation.source_url == item.source_url,
+                               ExtractedClaim.claim_type == item.finding_type)
+                        .order_by(ExtractedClaim.created_at.desc()).limit(1)).first()
+                    if key in seen or (prior and signature(prior.value.get("text",""),prior.value.get("extracted_attributes",{})) == signature(item.content,item.attributes)):
+                        continue
+                    seen.add(key)
+                    created += 1
                     session.add(ExtractedClaim(
                         observation_id=observation.id,
                         subject=item.subject[:300],
@@ -82,8 +99,11 @@ class ResearchCoordinator:
                 session.add(ResearchFinding(run_id=run.id, subject="Research request failures",
                             finding_type="research_warning", content="\n".join(errors[:20]),
                             confidence=0.0, review_status=ReviewStatus.needs_review.value))
+            providers = sorted({item.attributes.get("provider") for item in findings if item.attributes.get("provider")})
             run.progress = 100
-            run.summary = f"Collected {len(findings)} source-backed result(s); claims require review. {len(getattr(self.tool, 'errors', []))} requests or discovery candidates need attention."
+            run.summary = f"Checked {len(findings)} pages. {created} new or changed findings for review. {len(getattr(self.tool, 'errors', []))} requests or discovery candidates need attention."
+            if providers:
+                run.summary += " Sources from " + ", ".join(providers) + "."
             run.status = RunStatus.completed
             goal.status = GoalStatus.completed
         except Exception as exc:

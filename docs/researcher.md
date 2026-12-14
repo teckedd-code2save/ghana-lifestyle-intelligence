@@ -1,5 +1,16 @@
 # Agent Researcher
 
+## Discovery and source inspection
+
+The worker runs LiveWebResearchTool. With a Website supplied, it skips broad discovery and reads that URL and relevant linked pages. For open research it tries these routes concurrently.
+
+- OpenStreetMap via Overpass looks for tagged venues with websites near a matching Ghanaian settlement for supported topics. The 12 km radius is a discovery boundary. Check the address before publishing. Map evidence links to [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Public Overpass has variable availability and should be replaced with a dedicated service before high volume use.
+- If TAVILY_API_KEY is configured on the researcher service, one basic Tavily search runs per broad goal. Its use consumes provider credits. Set the key in the deployment environment and recreate the worker to enable it. Never put a provider key in the web form.
+- DuckDuckGo HTML searches four aspects of the goal. Empty result lists fall back to Bing RSS. These public interfaces may block or throttle requests.
+- The worker inspects returned URLs and known local sources, then follows a bounded set of menu, booking and activity links. Each new record reports its route, language and inspection status. A snippet can support discovery but cannot be promoted as an inspected page.
+
+The worker requests English and checks page language using text detection and HTML metadata. It retains uncertain short text and selected Ghanaian language tags for review. Detection can misclassify mixed pages. Earlier records retain their original text and decisions. A refinement queues a fresh page inspection. No automatic translation is performed.
+
 ## Goal model
 
 A goal describes what should be learned, its scope and expected information. It does not prescribe a search vendor or browser.
@@ -31,7 +42,7 @@ Distinguish discovered, inspected, preparable, submitted and confirmed. Never cl
 
 ## Current live execution path
 
-The full Compose service uses a separate worker process and a PostgreSQL-backed run queue. The API enqueues work; the worker claims queued runs with row locking and `SKIP LOCKED`, then invokes the provider adapter. The default adapter tries DuckDuckGo HTML and a Bing RSS fallback, then attempts to inspect public result pages. It has no paid API-key requirement.
+The full Compose service uses a separate worker process and a PostgreSQL-backed run queue. The API enqueues work; the worker claims queued runs with row locking and `SKIP LOCKED`, then invokes the provider adapter. The default LiveWebResearchTool combines the providers described below. It has no paid API-key requirement.
 
 Each inspected result is persisted as a research finding, source observation and extracted claim. Claims enter `needs_review`; only approved claims are returned by the approved knowledge feed. Search snippets are lower-confidence evidence than successfully inspected pages. A failed or blocked page is not silently represented as inspected.
 

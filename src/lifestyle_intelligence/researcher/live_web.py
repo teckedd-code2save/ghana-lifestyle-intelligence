@@ -1,7 +1,11 @@
 """Free public-web discovery and page inspection for Ghana lifestyle research."""
 from __future__ import annotations
 
+import os
 import ipaddress
+from lifestyle_intelligence.researcher import providers
+import json
+from decimal import Decimal, InvalidOperation
 from html import escape
 from xml.etree import ElementTree
 import re
@@ -45,7 +49,7 @@ def _read_url(url: str) -> tuple[str, str]:
     if not _public_http_url(url):
         raise ValueError("URL is not a public HTTP(S) address")
     opener = build_opener(_SafeRedirect)
-    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html"})
+    request = Request(url, headers={"User-Agent": USER_AGENT, "Accept": "text/html, application/rss+xml, application/pdf", "Accept-Language": "en-GH,en;q=0.9"})
     with opener.open(request, timeout=TIMEOUT_SECONDS) as response:
         content_type = response.headers.get("Content-Type", "")
         if not any(kind in content_type for kind in ("text/html", "text/plain", "application/pdf", "application/rss+xml", "application/xml", "text/xml")):
@@ -107,6 +111,9 @@ class _TextParser(HTMLParser):
 
     def __init__(self):
         super().__init__()
+        self.language = ""
+        self.schema_text = None
+        self.schema = []
         self.parts: list[str] = []
         self.skip_depth = 0
         self.title = ""
@@ -117,6 +124,10 @@ class _TextParser(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
+        if tag == "script" and (attrs.get("type") or "").lower() == "application/ld+json":
+            self.schema_text = []
+        if tag == "html":
+            self.language = (attrs.get("lang") or "").lower().split("-")[0]
         if tag in self.SKIP:
             self.skip_depth += 1
         if tag in {"input", "textarea", "select"} and attrs.get("type") not in {"hidden", "submit", "button"}:
@@ -127,6 +138,12 @@ class _TextParser(HTMLParser):
             self._link = {"url": attrs["href"], "text": ""}
 
     def handle_endtag(self, tag):
+        if tag == "script" and self.schema_text is not None:
+            try:
+                self.schema.append(json.loads("".join(self.schema_text)))
+            except (ValueError, RecursionError):
+                pass
+            self.schema_text = None
         if tag in self.SKIP and self.skip_depth:
             self.skip_depth -= 1
         if tag == "title":
@@ -136,6 +153,9 @@ class _TextParser(HTMLParser):
             self._link = None
 
     def handle_data(self, data):
+        if self.schema_text is not None:
+            self.schema_text.append(data)
+            return
         text = " ".join(data.split())
         if not text:
             return
@@ -156,18 +176,54 @@ def _unwrap_result_url(url: str) -> str:
     return url
 
 
+def enrich(attrs, parser, url):
+    """Read publisher supplied structured data. Keep candidates separate from decisions."""
+    stack = list(parser.schema)
+    seen = {(x["name"].casefold(), x["price_minor"]) for x in attrs["menu_items"]}
+    while stack:
+        node = stack.pop()
+        if isinstance(node, list):
+            stack.extend(node)
+        if not isinstance(node, dict):
+            continue
+        stack.extend(node.values())
+        name = node.get("name")
+        if not isinstance(name, str) or not 2 <= len(name.strip()) <= 240:
+            continue
+        kind = str(node.get("@type", ""))
+        if kind in ("Restaurant", "CafeOrCoffeeShop", "Museum", "TouristAttraction", "Hotel", "LocalBusiness"):
+            attrs.setdefault("place_name", name.strip())
+            attrs.setdefault("category", {"CafeOrCoffeeShop":"cafe","TouristAttraction":"other","LocalBusiness":"other"}.get(kind,kind.lower()))
+            address = node.get("address")
+            if isinstance(address, dict) and isinstance(address.get("addressLocality"), str):
+                attrs.setdefault("city", address["addressLocality"][:100])
+        if kind != "MenuItem" or len(attrs["menu_items"]) >= 60:
+            continue
+        offer = node.get("offers") or {}
+        if isinstance(offer, list):
+            offer = next((o for o in offer if isinstance(o, dict)), {})
+        amount = None
+        if isinstance(offer,dict) and offer.get("priceCurrency") == "GHS" and re.fullmatch(r"\d{1,7}(?:\.\d{1,2})?", str(offer.get("price"))):
+            amount = int(Decimal(str(offer["price"])) * 100)
+        key = (name.strip().casefold(),amount)
+        if key not in seen:
+            attrs["menu_items"].append({"name":name.strip(), "price_minor":amount,"currency":"GHS",
+                                        "review":"needs_review","source_url":url,"evidence":"Schema.org MenuItem"})
+            seen.add(key)
+
+
 def relevant_source(title: str, text: str, url: str, goal: str, scope: dict) -> bool:
     """Require geographic and topical support for newly discovered sources."""
     host = (urlparse(url).hostname or "").removeprefix("www.")
     known = {(urlparse(u).hostname or "").removeprefix("www.")
              for u in scope.get("source_urls", []) if isinstance(u, str)}
-    if host and host in known:
-        return True
+    if not scope.get("_language_checked") and not providers.accepted(providers.language(text)):
+        return False
     content = (title + " " + text).casefold()
     area = str(scope.get("area") or "Ghana").casefold()
     geography = [w for w in re.findall(r"[a-z]{3,}", area)
                  if w not in {"greater", "region", "area", "near"}]
-    if "ghana" not in content and not any(w in content for w in geography):
+    if host not in known and "ghana" not in content and not any(re.search(r"\b"+w+r"\b", content) for w in geography):
         return False
     stop = {"research", "find", "discover", "collect", "investigate", "information",
             "about", "with", "and", "the", "for", "ghana", "accra"}
@@ -179,13 +235,13 @@ def relevant_source(title: str, text: str, url: str, goal: str, scope: dict) -> 
                "experience": {"activity", "museum", "park", "tour", "attraction", "music"},
                "booking": {"reservation", "reserve", "book"}}
     expanded = terms | {word for term in terms for word in related.get(term, set())}
-    return bool(expanded & words)
+    return bool(expanded & words) or (not terms and host in known)
 
 
 class LiveWebResearchTool:
     """Search public web results, inspect pages and extract candidate operational facts."""
 
-    name = "duckduckgo_live"
+    name = "ghana_web"
 
     def __init__(self, max_results: int = 6):
         self.max_results = max(1, min(max_results, 10))
@@ -208,8 +264,7 @@ class LiveWebResearchTool:
         # adjacent add-to-cart control. Keep every item a candidate.
         candidates = []
         pattern = re.compile(r"(?:^|(?<=Add to cart))\s*(?:XPress Specials\s*)?(.{2,120}?)\s*(?:GH₵|GH¢|GHS|₵)\s*(\d{1,5}(?:[.,]\d{2})?)\s*(?=Add to cart)", re.I)
-        from decimal import Decimal, InvalidOperation
-        for match in pattern.finditer(text):
+        for match in pattern.finditer(re.sub(r"^.*?(?=XPress Specials\s)", "", text, count=1, flags=re.I)):
             name = match.group(1).strip(" -–:|")
             if len(name.split()) > 16:
                 continue
@@ -223,10 +278,15 @@ class LiveWebResearchTool:
         booking_links = []
         menu_links = []
         experience_links = []
+        seen_links = set()
         for link in links:
             target = link.get("url", "").strip()
             label = link.get("text", "").strip()
-            lowered = (target + " " + label).lower()
+            absolute = urljoin(base_url, target)
+            if not target or target == "#" or absolute.rstrip("/") in seen_links:
+                continue
+            seen_links.add(absolute.rstrip("/"))
+            lowered = (urlparse(target).path + " " + label).lower()
             for keys, bucket in [(("menu", ".pdf", "food", "drink"), menu_links), (("event", "experience", "activit", "tour"), experience_links)]:
                 if any(word in lowered for word in keys):
                     absolute = urljoin(base_url, target)
@@ -264,17 +324,26 @@ class LiveWebResearchTool:
         topic = str(scope.get("topic") or goal_title)
         topic = re.sub(r"^(research|find|discover|collect|investigate)\b[\s:]*", "", topic, flags=re.I)
         query = f'"{area}" {topic[:180]}' + (" Ghana" if area.casefold() != "ghana" else "")
-        search_url = "https://html.duckduckgo.com/html/?q=" + quote_plus(query)
+        search_url = "https://html.duckduckgo.com/html/?kl=wt-wt&q=" + quote_plus(query)
         parser = _SearchParser()
+        provider = scope.get("_provider", "DuckDuckGo")
+        if provider == "Tavily":
+            parser.results = providers.tavily(topic, area, os.environ["TAVILY_API_KEY"])
+        elif provider == "OpenStreetMap":
+            parser.results = providers.osm(topic, area)
+        if provider in ("Tavily", "OpenStreetMap") and not parser.results:
+            return []
         try:
-            html, _ = _read_url(search_url)
-            parser.feed(html)
+            if not parser.results:
+                html, _ = _read_url(search_url)
+                parser.feed(html)
         except (HTTPError, URLError, TimeoutError, ValueError, OSError) as error:
             self.errors.append(f"Discovery unavailable: {str(error)[:120]}")
         if not parser.results:
             # Independent discovery provider, with the same public-address checks.
             try:
-                xml, _ = _read_url("https://www.bing.com/search?format=rss&q=" + quote_plus(query))
+                provider = "Bing RSS"
+                xml, _ = _read_url("https://www.bing.com/search?format=rss&cc=GH&setlang=en&mkt=en-GH&q=" + quote_plus(query))
                 root = ElementTree.fromstring(xml)
                 parser.results = [{"url": item.findtext("link") or "",
                                    "title": item.findtext("title") or "",
@@ -287,7 +356,7 @@ class LiveWebResearchTool:
 
         findings: list[Finding] = []
         seen: set[str] = set()
-        for result in parser.results:
+        for result in parser.results[:10]:
             url = _unwrap_result_url(result.get("url", ""))
             if not url or url in seen or not _public_http_url(url):
                 continue
@@ -295,15 +364,18 @@ class LiveWebResearchTool:
             title = result.get("title") or urlparse(url).netloc
             snippet = result.get("snippet", "")
             inspected = ""
+            declared = ""
             attributes = self._extract_attributes(snippet, [], url)
             try:
                 page, final_url = _read_url(url)
                 page_parser = _TextParser()
                 page_parser.feed(page)
                 inspected = " ".join(page_parser.parts)[:12000]
+                declared = page_parser.language
                 title = page_parser.title.strip() or title
                 url = final_url
                 attributes = self._extract_attributes(inspected, page_parser.links, final_url)
+                enrich(attributes,page_parser,final_url)
                 attributes["form_fields"] = page_parser.fields[:40]
                 attributes["page_inspected"] = True
                 attributes["research_query"] = query
@@ -313,7 +385,16 @@ class LiveWebResearchTool:
             excerpt = inspected or snippet
             if not excerpt:
                 continue
-            if not relevant_source(title, excerpt + " " + snippet, url, goal_title, scope):
+            code = providers.language(excerpt, declared)
+            if not providers.accepted(code):
+                self.errors.append(f"{provider} skipped language {code}")
+                continue
+            attributes.update(provider=provider, language=code)
+            if result.get("map_url"):
+                attributes["map_url"] = result["map_url"]
+                if not inspected:
+                    continue
+            if not relevant_source(title, excerpt + " " + snippet, url, goal_title, {**scope,"_language_checked":True}):
                 self.errors.append(f"Excluded unrelated discovery result: {url}")
                 continue
             findings.append(Finding(
@@ -337,14 +418,18 @@ class LiveWebResearchTool:
         self.errors = []
         dimensions = ["", "official website menus food dishes prices", "reservation booking contact opening hours", "experiences events activities"]
         tasks = [dict(scope, topic=f"{scope.get('topic') or goal_title} {dimension}") for dimension in dimensions]
+        if scope.get("_multi_provider"):
+            tasks.insert(0,dict(scope, _provider="OpenStreetMap"))
+            if os.getenv("TAVILY_API_KEY"):
+                tasks.insert(0,dict(scope, _provider="Tavily"))
         def discover(task):
             try:
                 return self._research_query(goal_title, description, task)
             except Exception as error:
-                self.errors.append(str(error)[:200])
+                self.errors.append(f"{task.get('_provider', 'Web discovery')} failed ({type(error).__name__})")
                 return []
         with ThreadPoolExecutor(max_workers=3) as pool:
-            groups = list(pool.map(discover, tasks))
+            groups = [] if scope.get("targeted") and scope.get("source_urls") else list(pool.map(discover, tasks))
         unique = {}
         for group in groups:
             for finding in group:
@@ -354,6 +439,7 @@ class LiveWebResearchTool:
         for finding in list(unique.values()):
             for kind in ("menu_links", "booking_links", "experience_links"):
                 candidates.extend((x["url"], x.get("label") or finding.subject) for x in finding.attributes.get(kind, [])[:2])
+        trusted = {urlparse(u).hostname for u in [*unique, *scope.get("source_urls", [])] if isinstance(u, str)}
         def inspect(item):
             url, label = item
             if url in unique:
@@ -363,10 +449,17 @@ class LiveWebResearchTool:
                 parser = _TextParser()
                 parser.feed(html)
                 text = " ".join(parser.parts)[:12000]
-                if not text:
+                code = providers.language(text, parser.language)
+                if not text or not providers.accepted(code):
+                    self.errors.append(f"Skipped empty page or language {code}")
+                    return None
+                if url in scope.get("source_urls", []) and not scope.get("targeted") and not relevant_source(parser.title, text, final, goal_title, {**scope,"_language_checked":True}):
+                    return None
+                if urlparse(final).hostname not in trusted and not relevant_source(parser.title, text, final, goal_title, {**scope,"_language_checked":True}):
                     return None
                 attrs = self._extract_attributes(text, parser.links, final)
-                attrs.update(page_inspected=True, form_fields=parser.fields[:40], research_query=goal_title)
+                enrich(attrs,parser,final)
+                attrs.update(provider="Direct website" if url in scope.get("source_urls", []) else "Linked page", language=code, page_inspected=True, form_fields=parser.fields[:40], research_query=goal_title)
                 return Finding(subject=(parser.title.strip() or label)[:300], finding_type="web_research", content=text, source_url=final, confidence=0.45, attributes=attrs)
             except (HTTPError, URLError, TimeoutError, ValueError, OSError) as error:
                 self.errors.append(f"{url}: {str(error)[:120]}")
@@ -375,6 +468,7 @@ class LiveWebResearchTool:
                 if finding:
                     unique.setdefault(finding.source_url, finding)
         # Follow links discovered on seeded homepages too, within a second bounded wave.
+        trusted.update(urlparse(u).hostname for u in unique)
         followups = []
         for finding in list(unique.values()):
             for kind in ("menu_links", "booking_links", "experience_links"):

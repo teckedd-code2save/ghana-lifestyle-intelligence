@@ -700,3 +700,70 @@ body:has(dialog[open]) {
     max-width: 55%;
   }
 }
+
+/* Inventory workspace */
+:root {
+  --canvas:#f4f6f8;
+  --ink:#142a31;
+  --leaf:#096555;
+  --muted:#51656c;
+  --rule:#dde5e7;
+  --mist:#e5f3ee;
+}
+header { background:#102e31; border:0 }
+.brand, .brand span, nav a { color:#f7fbf9 }
+.brand svg { border:1px solid #ffffff40; border-radius:12px }
+nav a[aria-current], nav a:hover { color:white; background:#ffffff20 }
+.intro { min-height:0; margin:30px 0 18px }
+.land { display:none }
+h1, dialog h2 { font:680 clamp(27px,4vw,38px)/1.2 system-ui,sans-serif; letter-spacing:-1.2px }
+h1 + p { max-width:620px }
+#lookup { padding:16px; background:white; border:1px solid var(--rule); border-radius:18px; box-shadow:0 4px 18px #183b4210 }
+.searchbar { background:#f6f9f9; border-radius:12px; padding:5px 6px 5px 15px; box-shadow:none }
+.searchbar input { background:transparent }
+.searchbar .primary { padding:10px 20px }
+.switches { display:flex; margin-top:20px; gap:6px; overflow:auto }
+.switches button { padding:6px 15px; border-radius:30px; min-height:36px; font-size:14px }
+.switches button[aria-pressed=true] { background:#123d3e; color:white; border-color:#123d3e }
+.head { margin:20px 0 12px }
+.list { background:transparent; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; border:0; border-radius:0 }
+.row, .row:last-child { display:grid; grid-template-columns:40px minmax(0,1fr) 12px; grid-template-rows:1fr auto; gap:8px 12px; padding:18px; align-items:start; border:1px solid var(--rule); border-radius:15px }
+.row:hover { border-color:#84b2a8 }
+.row .icon { width:40px; height:40px; border-radius:11px; grid-row:1/3 }
+.row .where { grid-area:2/2; width:auto; font-size:13px; font-weight:550; color:var(--leaf) }
+.row .where span { display:inline }
+.row .where span:before { content:" · " }
+.row .arrow { grid-area:1/3/3/4; align-self:center }
+.row .desc { line-height:1.45; -webkit-line-clamp:3 }
+#filterReview { width:100%; margin:0 0 12px }
+#bulkReview { padding:14px 18px }
+#bulkReview label { display:inline-flex; align-items:center; gap:7px; margin-right:10px }
+input[type=checkbox] { display:inline-block; width:18px; height:18px; min-height:0; vertical-align:middle; margin:0; padding:0; accent-color:var(--leaf) }
+#claims article { border:0; border-top:1px solid var(--rule); border-radius:0; margin:13px 0 0; padding:16px 0 0 }
+article h3 { margin-top:9px }
+[data-action=approved], [data-bulk=approved] { color:white; background:var(--leaf)!important }
+[data-action=rejected], [data-bulk=rejected] { color:#953c31 }
+.actions { display:flex; gap:6px; flex-wrap:wrap; margin:12px 0 }
+.actions a { text-decoration:none; font-weight:600; font-size:13px; background:var(--mist); padding:7px 10px; border-radius:8px }
+#promoteForm label, #newDish, #researchForm>label { margin:12px 0 }
+#promoteForm select { display:block; width:100%; margin-top:6px }
+.dish { display:grid; grid-template-columns:20px 1fr 26%; align-items:center; gap:6px; margin:6px 0 }
+.dish input { min-width:0; padding:8px }
+#knowledgeDetails { margin:14px 0 26px }
+#knowledgeDetails .panel, #claims > .panel { padding:16px 18px; border-radius:13px; margin-bottom:8px }
+#knowledgeDetails .link { min-height:0; padding:2px }
+@media(max-width:740px) {
+  .list { grid-template-columns:1fr; gap:9px }
+  .row,.row:last-child { padding:14px; gap:5px 10px }
+  #lookup { padding:10px }
+  .switches { gap:4px }
+  .switches button { padding:6px 9px; font-size:13px }
+  .intro { margin:20px 0 15px }
+  .filters { margin-top:10px }
+  #lookup .filters select { flex:1; min-width:0; max-width:50% }
+  .searchbar .primary { padding:8px 12px }
+  .searchbar input { font-size:16px }
+  #researchForm .line { display:grid; grid-template-columns:1fr }
+  #researchForm .line button { width:100% }
+  #claims .filters button,#bulkReview button { max-width:100% }
+}

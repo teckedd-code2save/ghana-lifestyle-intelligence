@@ -51,6 +51,7 @@ services:
     command: ["python", "-m", "lifestyle_intelligence.researcher.worker"]
     environment:
       DATABASE_URL: postgresql+psycopg://lifestyle:${POSTGRES_PASSWORD:-local-development-only}@postgres:5432/lifestyle
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       RESEARCH_POLL_SECONDS: ${RESEARCH_POLL_SECONDS:-3}
       MILVUS_URI: ${MILVUS_URI:-http://milvus:19530}
       MILVUS_TOKEN: ${MILVUS_TOKEN:-}

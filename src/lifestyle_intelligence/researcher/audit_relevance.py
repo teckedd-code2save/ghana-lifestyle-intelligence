@@ -16,7 +16,7 @@ def main():
             run_id=source.source_metadata.get("research_run_id")
             run=session.get(ResearchRun,run_id) if run_id else None
             goal=session.get(ResearchGoal,run.goal_id) if run else None
-            if not goal or source.source_metadata.get("collector")!="duckduckgo_live":
+            if not goal or source.source_metadata.get("collector") not in {"duckduckgo_live","ghana_web"}:
                 continue
             scope={**goal.scope,"source_urls":known}
             if not relevant_source(claim.subject, source.excerpt or "",source.source_url,goal.title,scope):
