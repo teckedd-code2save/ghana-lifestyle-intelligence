@@ -42,7 +42,7 @@ The second request returns a menu item with these selected fields on the origina
 | starts_after, starts_before | Inclusive ISO 8601 event start bounds. Use UTC with Z. Dated searches exclude menus. |
 | limit | 1–100 results, default 20. |
 
-A price-constrained venue has at least one qualifying offering. Only display a particular price when the returned item or event supports it. Time and price constraints exclude unstructured claims. With location or category filters, a claim needs an eligible linked entity.
+A price-constrained venue has at least one qualifying offering. Only display a particular price when the returned item or event supports it. Time and price constraints exclude unstructured claims. With location or category filters, claims must link to a matching place. Text search also accepts an unlinked approved web page when its exact source URL identifies a single active listing. Use result_type=claim without filters to retrieve approved pages independently. Other options are entity, menu_item (including variants), event and all.
 
 Read each result’s `kind`, `id`, `record`, `retrieval_sources` and `retrieval_score`. Handle entity, claim, menu_item, menu_variant and event separately. For an entity use its own ID. For an item use `record.entity.id` with `GET /api/entities/{id}/graph`. A 200 response with an empty results array means no eligible match. A 422 means invalid input. A 200 with `semantic_available=false` means keyword and structured fallback in Compose. Inspect individual retrieval methods for evidence of a vector hit.
 

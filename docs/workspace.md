@@ -10,7 +10,7 @@ The worker tries two discovery providers. It can also inspect up to twelve recor
 
 ## Inspect and review findings
 
-Open Review and follow the original source before approving a claim. Check the place and branch, source date, wording and extracted values. Use Find matching places to link evidence explicitly. Approval makes the claim searchable and queues a vector update. It does not convert free-text prices into a structured menu. Use the catalogue API to record reviewed menu items, contacts, booking capabilities and events.
+Open Review and follow the original source before approving a claim. Check the place and branch, source date, wording and extracted values. Use Find matching places to link evidence explicitly. Approval makes the claim searchable and queues a vector update. It does not convert free-text prices into a structured menu. Open Explore → Approved, select an inspected page and use Save place or dishes. Tick verified dishes or enter your own. The catalogue API also supports contacts, booking capabilities and events.
 
 Imported source-listed profiles remain searchable while pending. Rejecting an imported profile archives its place. Re-importing the initial inventory preserves decisions. Research never submits a booking or sends a message.
 
@@ -41,4 +41,4 @@ The earlier [snapshot workspace](snapshot-workspace.md) has a separate database 
 
 Open Review and expand a website group. Check the original page and choose Add as place. Choose an existing place to attach evidence, or enter the new place name, category and location. Submitting stores the reviewed claim, creates or links the place, records discovered booking links and queues both claim and entity for Milvus indexing. Booking links remain discovered, not confirmed. The duplicate check flags exact normalized names for manual resolution.
 
-The API accepts reviewed named menu items in the promotion request. Extracted menu candidates remain pending until checked. The extractor currently recognizes a bounded price-and-add-to-cart pattern and cannot reliably parse every menu or prove availability. It records the supporting source and literal evidence.
+The API accepts reviewed named menu items in the promotion request. Extracted menu candidates remain pending until checked. The extractor recognizes Schema.org MenuItem data and a bounded price-and-add-to-cart pattern and cannot reliably parse every menu or prove availability. It records the supporting source and literal evidence.

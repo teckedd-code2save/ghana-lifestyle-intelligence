@@ -69,6 +69,33 @@ with sync_playwright() as pw:
     else:
         page.click("#topics button")
         assert page.input_value("#goal") == "Local food"
+        api = page.request
+        base = "http://127.0.0.1:18080/api/"
+        source = api.post(base+"observations", data={"source_url":"https://kitchen.example/menu"}).json()
+        claim = api.post(base+"observations/"+source["id"]+"/claims", data={
+            "subject":"River Kitchen", "claim_type":"web_research",
+            "value":{"text":"Waakye with Beef, Wele & Egg ₵ 125.00 Add to cart",
+                     "extracted_attributes":{"page_inspected":True}}
+        }).json()
+        page.click('a[href="#review"]')
+        group = page.locator("#claims > details").filter(has_text="River Kitchen")
+        group.locator("summary").first.click()
+        group.locator("[data-action=approved]").click()
+        page.wait_for_function('!document.querySelector("#claims").textContent.includes("River Kitchen")')
+        page.click('a[href="#explore"]')
+        page.click('[data-view="claim"]')
+        page.fill("#q","waakye beef")
+        page.press("#q","Enter")
+        page.locator("#results").get_by_text("River Kitchen", exact=True).click()
+        page.get_by_text("Save place or dishes", exact=True).click()
+        page.fill('#promoteForm [name=city]',"Accra")
+        page.check('#dishes input[type=checkbox]')
+        page.click("#promoteForm .primary")
+        page.wait_for_selector("#promoteDialog",state="hidden")
+        page.click("#clear")
+        page.click('[data-view="menu_item"]')
+        page.locator("#results").get_by_text("Waakye with Beef, Wele & Egg",exact=True).click()
+        assert "125" in page.inner_text("#info")
     print("Search, detail, review, research and coverage checks complete. Page errors:", errors)
     assert not errors
     browser.close()

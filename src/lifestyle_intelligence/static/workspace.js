@@ -89,6 +89,26 @@ let places = [],
   rows = [],
   visible = 12,
   version = 0;
+let resultView = "all", browse = [], reviewRows = [], reviewVersion = 0;
+const full = !!$("researchForm");
+async function allClaims(status) {
+  const records = [];
+  for (;;) {
+    const page = await api("claims?review_status=" + status + "&limit=200&offset=" + records.length);
+    records.push(...page);
+    if (!full || page.length < 200) return records;
+  }
+}
+function uniqueHits(hits) {
+  const seen = new Set();
+  return hits.filter(hit => {
+    const r = hit.record;
+    const key = hit.kind === "claim" ? JSON.stringify([r.source_url?.replace(/\/$/, ""),r.subject,r.value?.text?.split("Extracted text: ").pop()]) : hit.kind + hit.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 async function loadPlaces() {
   const all = [];
   for (;;) {
@@ -97,6 +117,13 @@ async function loadPlaces() {
     if (page.length < 200) break;
   }
   places = all;
+  browse = places.map(record => ({id:record.id,kind:"entity",record}));
+  if (full) {
+    const [approved, catalogue] = await Promise.all([allClaims("approved").catch(err=>{notify(err.message);return []}),api("knowledge/catalogue").catch(err=>{notify(err.message);return {groups:{}}})]);
+    const byId = new Map(places.map(e=>[e.id,e]));
+    const foods = (catalogue.groups.foods || []).map((item,i)=>({kind:"menu_item",id:"dish"+i,record:{...item,entity:byId.get(item.entity_id)}}));
+    browse = [...foods, ...uniqueHits(approved.map(record=>({kind:"claim",id:record.id,record}))), ...browse];
+  } else $("views").hidden = true;
   options(
     "city",
     places.map((x) => x.location.city),
@@ -106,6 +133,12 @@ async function loadPlaces() {
     places.map((x) => x.entity_type),
     label,
   );
+}
+function excerpt(r) {
+  const text = (r.value?.text || "").split("Extracted text: ").pop();
+  const term = $("q").value.trim().toLowerCase().split(/\s+/).find(w=>w.length>2 && text.toLowerCase().includes(w));
+  const start = term ? Math.max(0,text.toLowerCase().indexOf(term)-50) : 0;
+  return (start ? "…" : "") + text.slice(start,start+210) + (text.length > start+210 ? "…" : "");
 }
 function describe(hit) {
   const r = hit.record,
@@ -119,28 +152,20 @@ function describe(hit) {
     description: [
       r.entity?.canonical_name,
       price(r),
-      r.description || r.value?.description || r.value?.text || r.category,
+      r.description || r.value?.description || excerpt(r) || r.category,
     ]
       .filter(Boolean)
       .join(" · "),
   };
 }
 function draw() {
-  $("resultTitle").textContent =
-    rows.length +
-    ($("q").value.trim()
-      ? rows.length === 1
-        ? " result"
-        : " results"
-      : rows.length === 1
-        ? " place"
-        : " places");
+  $("resultTitle").textContent = rows.length + (rows.length === 1 ? " match" : " matches");
   $("showMore").hidden = rows.length <= visible;
   if (!rows.length) {
     $("results").innerHTML = empty(
-      places.length
-        ? "No matches. Change the wording or reset the filters."
-        : "No places yet. Import the Ghana inventory or start a research goal.",
+      filters().size ? "No matches with these filters. Reset to include approved pages without a confirmed location." :
+      resultView === "entity" ? "No matching listings. Choose Approved to see reviewed pages." :
+      "No matches here. Try All or start research for this topic.",
     );
     return;
   }
@@ -161,7 +186,7 @@ function draw() {
           '</strong><span class="desc">' +
           esc(description) +
           '</span></span><span class="where">' +
-          esc(location.city || location.area || "Ghana") +
+          esc(location.city || location.area || (k === "claim" ? "Approved" : "Ghana")) +
           "<span>" +
           esc(label(k)) +
           '</span></span><span class="arrow" aria-hidden="true">›</span></button>'
@@ -215,28 +240,28 @@ async function lookup() {
     return;
   }
   if (!q) {
-    rows = places
-      .filter(
-        (e) =>
-          (!p.has("city") || p.get("city") === e.location.city) &&
-          (!p.has("entity_type") || p.get("entity_type") === e.entity_type) &&
-          (!p.has("area") ||
-            p.get("area").toLowerCase() ===
-              (e.location.area || "").toLowerCase()),
-      )
-      .map((record) => ({ id: record.id, kind: "entity", record }));
-    $("mode").textContent = "A–Z";
+    rows = browse.filter(hit => {
+      const e = hit.record.entity || hit.record;
+      return (resultView === "all" ? hit.kind !== "menu_item" && e.claim_type !== "place_profile" : hit.kind === resultView) &&
+        (!p.has("city") || p.get("city") === e.location?.city) &&
+        (!p.has("entity_type") || p.get("entity_type") === e.entity_type) &&
+        (!p.has("area") || p.get("area").toLowerCase() === e.location?.area?.toLowerCase());
+    });
+    $("mode").textContent = resultView === "claim" ? "Reviewed sources" : "Inventory";
     draw();
     return;
   }
   p.set("q", q);
+  if (full) p.set("result_type",resultView);
   p.set("limit", "100");
   $("resultTitle").textContent = "Searching…";
   $("results").replaceChildren();
   try {
     const data = await api("knowledge/search?" + p);
     if (request !== version) return;
-    rows = data.results;
+    rows = uniqueHits(data.results).filter(h=>resultView==="all" || h.kind===resultView || (resultView==="menu_item" && h.kind==="menu_variant"));
+    if (rows.some(h=>h.retrieval_sources?.some(s=>s!=="semantic")))
+      rows = rows.filter(h=>!h.retrieval_sources || h.retrieval_sources.some(s=>s!=="semantic"));
     $("mode").textContent = data.semantic_available
       ? "Hybrid search"
       : "Keyword only · vectors unavailable";
@@ -248,14 +273,30 @@ async function lookup() {
     }
   }
 }
+let typing;
+function switchView(view) {
+  resultView = view;
+  for (const b of $("views").children) b.setAttribute("aria-pressed",String(b.dataset.view===view));
+}
+$("views").onclick = ev => {
+  if (!ev.target.dataset.view) return;
+  switchView(ev.target.dataset.view);
+  if (resultView==="claim") {
+    for (const id of ["city","area","kind","date","budget"]) $(id).value="";
+  }
+  lookup();
+};
 $("lookup").onsubmit = (e) => {
   e.preventDefault();
+  clearTimeout(typing);
   lookup();
 };
 $("city").onchange = $("kind").onchange = lookup;
 $("q").oninput = () => {
-  if (!$("q").value) lookup();
-  else $("clear").hidden = false;
+  clearTimeout(typing);
+  ++version;
+  $("clear").hidden = false;
+  typing = setTimeout(lookup,320);
 };
 $("more").onclick = () => {
   $("extra").hidden = !$("extra").hidden;
@@ -267,6 +308,7 @@ $("more").onclick = () => {
       : "More filters";
 };
 $("clear").onclick = () => {
+  switchView("all");
   $("lookup").reset();
   $("extra").hidden = true;
   $("more").setAttribute("aria-expanded", "false");
@@ -335,6 +377,16 @@ $("results").onclick = async (ev) => {
     "</div>";
   $("details").showModal();
   $("details").scrollTop = 0;
+  if (hit.kind === "claim") {
+    box.insertAdjacentHTML("beforeend", facts(r) + '<details><summary>Full source text</summary><p>'+esc(r.value.text || r.value.description)+'</p></details>');
+    if (r.value.extracted_attributes?.page_inspected) {
+      const edit = document.createElement("button");
+      edit.className="primary";
+      edit.textContent="Save place or dishes";
+      edit.onclick=()=>{ $("details").close(); openPromotion(r); };
+      box.append(edit);
+    }
+  }
   if (!e.canonical_name) return;
   try {
     const [graph, evidence] = await Promise.all([
@@ -458,10 +510,10 @@ async function knowledgeDetails() {
     rows.map(x=>'<p><button class="link" data-knowledge="'+esc(x.entity_id)+'">'+esc(x.name)+'</button> · '+esc(x.place)+(x.price_minor!=null?' · '+esc(price(x)):'')+(x.status?' · '+esc(x.status):'')+'</p>').join('')+'</details>';
   $("knowledgeDetails").innerHTML = Object.entries(data.groups).map(([name,rows])=>group(name,rows)).join('') +
     '<p class="note">No structured records yet for '+esc(data.empty.map(human).join(', '))+'. Pending source findings appear separately.</p>' +
-    '<details class="panel"><summary>Research findings · '+data.findings.length+'</summary>'+data.findings.map(x=>'<p>'+esc(human(x.kind))+' · '+esc(x.subject)+' · '+esc(human(x.review))+'<br>'+link(x.value.url||x.source_url,x.value.label||x.value.context||'Inspect source')+'</p>').join('')+'</details>';
+    '<details class="panel"><summary>Research findings · '+data.findings.length+'</summary>'+data.findings.map(x=>'<p>'+esc(human(x.kind))+' · '+esc(x.subject)+' · '+esc(human(x.review))+'<br>'+link(x.value.url||x.source_url,x.value.name ? x.value.name+" · "+price(x.value) : x.value.label||"Inspect source")+'</p>').join('')+'</details>';
 }
 async function coverage() {
-  if ($("knowledgeDetails")) knowledgeDetails().catch(e=>notify(e.message));
+  if (location.hash==="#coverage" && $("knowledgeDetails")) knowledgeDetails().catch(e=>notify(e.message));
 
   const data = await api("knowledge/coverage"),
     t = data.totals,
@@ -561,14 +613,71 @@ $("report").onclick = async (e) => {
     notify(err.message);
   }
 };
+function facts(c) {
+  const a = c.value.extracted_attributes || {};
+  const entries = new Map();
+  for (const [kind,key] of [["Menu","menu_links"],["Book or order","booking_links"],["Experience","experience_links"]])
+    for (const x of a[key] || []) if (!entries.has(x.url)) entries.set(x.url,link(x.url,x.label || kind));
+  const dishes = new Map((a.menu_items || []).map(x=>[x.name.toLowerCase()+"|"+x.price_minor,x]));
+  return '<div class="actions">'+[...entries.values()].join("")+'</div>'+
+    [...dishes.values()].map(x=>'<div class="between"><span>'+esc(x.name)+'</span><b>'+esc(price(x))+'</b></div>').join("")+
+    '<p class="note">'+esc([...(a.phones||[]),...(a.emails||[])].join(" · "))+'</p>';
+}
+function dishRow(item={}) {
+  $("dishes").insertAdjacentHTML("beforeend",'<div class="dish"><input type="checkbox" aria-label="Include dish" '+(item.name?"":"checked")+'><input aria-label="Dish name" maxlength="240" placeholder="Dish name" value="'+esc(item.name)+'"><input type="number" aria-label="Cedis" min="0" step=".01" placeholder="GH₵" value="'+esc(item.price_minor==null?"":item.price_minor/100)+'"></div>');
+}
+$("newDish").onclick=()=>dishRow();
+async function openPromotion(c) {
+  const form=$("promoteForm");
+  form.reset();
+  form.dataset.claim=c.id;
+  const a=c.value.extracted_attributes || {};
+  form.elements.name.value=a.place_name || c.subject;
+  form.elements.city.value=a.city || "";
+  form.elements.entity_type.value=a.category || "other";
+  $("dishes").replaceChildren();
+  for (const x of c.value.extracted_attributes?.menu_items || []) dishRow(x);
+  if (!places.length) await loadPlaces();
+  options("promoteEntity", places.map(x=>x.id), id=>{
+    const e=places.find(x=>x.id===id);
+    return e.canonical_name+" · "+areaText(e.location);
+  });
+  const matches=places.filter(x=>x.attributes.sources?.some(u=>u.replace(/\/$/,"")===c.source_url.replace(/\/$/,"")));
+  $("promoteEntity").value=matches.length===1?matches[0].id:"";
+  $("promoteEntity").dispatchEvent(new Event("change"));
+  $("promoteError").textContent="";
+  $("promoteDialog").showModal();
+}
+$("statusFilter").onchange=review;
+$("filterReview").oninput=renderReview;
 async function review() {
   const box = $("claims");
   box.innerHTML = empty("Loading evidence…");
   try {
-    const claims = await api("claims?review_status=needs_review&limit=50");
+    const token=++reviewVersion;
+    const records=await allClaims($("statusFilter").value);
+    if (!full) $("statusFilter").hidden=true;
+    if (token!==reviewVersion) return;
+    reviewRows=records;
+    renderReview();
+  } catch (e) { box.innerHTML=empty(e.message); }
+}
+function renderReview() {
+  const box=$("claims");
+  const pending=$("statusFilter").value==="needs_review";
+  $("bulkReview").hidden=!pending || !full;
+  try {
+    const q=$("filterReview").value.toLowerCase().trim();
+    const claims=reviewRows.filter(c=>[c.subject,c.source_url,c.value.text,c.value.description].join(" ").toLowerCase().includes(q));
 
-    const groups = new Map();
+    const grouped = new Map();
     for (const c of claims) {
+      const key = JSON.stringify([(c.source_url || c.value.sources?.[0] || "").replace(/\/$/,""),c.subject,c.value.text?.split("Extracted text: ").pop(),c.value.extracted_attributes?.menu_items,c.claim_type,c.value.refinement_note]);
+      if (!grouped.has(key)) grouped.set(key,{...c,ids:[]});
+      grouped.get(key).ids.push(c.id);
+    }
+    const groups = new Map();
+    for (const c of grouped.values()) {
       let host;
       try { host = new URL(c.source_url).hostname.replace(/^www\./, ""); }
       catch { host = "Other sources"; }
@@ -581,20 +690,20 @@ async function review() {
       records.map(c => {
         const value = c.value || {}, attrs = value.extracted_attributes || {};
         const urls = Array.isArray(value.sources) ? value.sources : [c.source_url];
-        const sections = [["Menu", attrs.menu_links], ["Booking", attrs.booking_links], ["Experience", attrs.experience_links]];
+
         const checks = [
-          ["Place", !!value.location || !!attrs.place_name],
-          ["Location", !!value.location?.city],
+          ["Place name", c.claim_type==="place_profile" || !!attrs.place_name],
+          ["Contact", !!(attrs.phones?.length || attrs.emails?.length)],
+          ["Location", !!(value.location?.city || attrs.city)],
           ["Menu or dishes", !!(attrs.menu_links?.length || attrs.menu_items?.length)],
-          ["Listed prices", !!(attrs.listed_prices?.length || attrs.menu_items?.length)],
+          ["Listed prices", !!(attrs.listed_prices?.length || attrs.menu_items?.some(x=>x.price_minor!=null))],
           ["Booking", !!attrs.booking_links?.length],
           ["Source", !!c.source_url]
         ];
-        return '<article class="panel"><label><input type="checkbox" data-claim-select="' + esc(c.id) + '"> Select evidence</label><h3>' + esc(c.subject) + '</h3><p class="note">' +
+        return '<article class="panel"><label><input type="checkbox" data-claim-select="' + esc(c.id) + '" data-ids="'+esc(c.ids.join(","))+'"> Select evidence'+(c.ids.length>1?" · "+c.ids.length+" copies":"")+'</label><h3>' + esc(c.subject) + '</h3><p class="note">' +
           esc([human(c.claim_type),areaText(value.location),c.observed_at?.slice(0,10)].filter(Boolean).join(" · ")) +
           '</p>' + (value.refinement_requested ? '<p class="note">Needs refinement · '+esc(value.refinement_note)+'</p>' : '') + '<p class="note">Not identified on this page: ' + esc(checks.filter(x=>!x[1]).map(x=>x[0]).join(", ") || "none of the tracked fields") + '</p><div class="tags">' + urls.map((u,i)=>link(u,"Source "+(i+1))).join("") + '</div>' +
-          sections.map(([name, entries]) => (entries || []).map(x => '<p>' + link(x.url,name + ' · ' + (x.label || 'Open')) + '</p>').join('')).join('') +
-          (attrs.listed_prices || []).slice(0,8).map(x => '<p>' + esc(x.context) + '</p>').join('') +
+          facts(c) +
           '<details><summary>Read source extract</summary><p>' + esc(value.description || value.text || JSON.stringify(value)) + '</p></details>' +
           '<div class="filters"><button data-action="approved" data-id="' + esc(c.id) + '">Approve evidence</button>' +
           '<button data-action="rejected" data-id="' + esc(c.id) + '">Reject</button>' +
@@ -603,8 +712,11 @@ async function review() {
             (attrs.page_inspected ? '<button data-action="promote" data-id="' + esc(c.id) + '" data-title="' + esc(c.subject) + '">Add as place</button>' : '')) +
           '</div><div class="matches"></div></article>';
       }).join('') + '</details>'
-    ).join('') || empty("No pending evidence.");
+    ).join('') || empty("No matching evidence.");
+    if (!pending) box.querySelectorAll("article > label, [data-action=approved], [data-action=rejected]").forEach(x=>x.hidden=true);
+    if (!pending && $("statusFilter").value==="rejected") box.querySelectorAll("article .filters").forEach(x=>x.hidden=true);
     $("selectAllClaims").checked = false;
+    $("selectAllClaims").indeterminate=false;
     $("selectedCount").textContent = "0 selected";
   } catch (e) {
     box.innerHTML = empty(e.message);
@@ -626,17 +738,7 @@ $("claims").onclick = async (ev) => {
   buttons.forEach((b) => (b.disabled = true));
   try {
     if (action === "promote") {
-      const form = $("promoteForm");
-      form.reset();
-      form.dataset.claim = id;
-      form.elements.name.value = button.dataset.title;
-      if (!places.length) await loadPlaces();
-      options("promoteEntity", places.map(x => x.id), id => {
-        const place = places.find(x => x.id === id);
-        return place.canonical_name + " · " + areaText(place.location);
-      });
-      $("promoteError").textContent = "";
-      $("promoteDialog").showModal();
+      await openPromotion(reviewRows.find(c=>c.id===id));
     } else if (action === "find") {
       const matches = await api("claims/" + id + "/entity-candidates");
       card.querySelector(".matches").innerHTML =
@@ -662,11 +764,14 @@ $("claims").onclick = async (ev) => {
       button.remove();
       notify("Evidence linked");
     } else {
-      await api("claims/" + id + "/review", "PATCH", {
+      const copies=card.querySelector("[data-ids]").dataset.ids.split(",");
+      if (copies.length>1 && full) {
+        for (let i=0;i<copies.length;i+=50) await api("claims/bulk-review","POST",{ids:copies.slice(i,i+50),action});
+      } else await api("claims/" + id + "/review", "PATCH", {
         status: action,
         note: "Reviewed in the research workspace.",
       });
-      notify("Claim " + action);
+      notify(action==="approved"?"Saved in Explore → Approved":"Evidence rejected");
       await Promise.all([coverage(), review()]);
     }
   } catch (err) {
@@ -679,6 +784,10 @@ async function activity() {
   const box = $("activity");
   try {
     const goals = (await api("goals")).slice(0, 12);
+    clearTimeout(activity.poll);
+    if (goals.some(g=>["queued","running"].includes(g.status))) activity.poll=setTimeout(()=>{
+      if (location.hash==="#research") {activity();coverage().catch(()=>{});}
+    },6000);
     box.innerHTML =
       goals
         .map(
@@ -748,11 +857,12 @@ $("researchForm").onsubmit = async (e) => {
     if (title.length < 3 || !area) throw Error("Enter a topic and a location.");
     const goal = await api("goals", "POST", {
       title,
-      scope: { area, topic: title },
-      target_schema: ["source", "finding", "confidence"],
+      scope: { area, topic: title, ...($("website").value ? {source_urls:[$("website").value],targeted:true} : {}) },
+      target_schema: ["place", "location", "menu_items", "booking_links", "experience_links", "contacts", "source"],
     });
     await api("goals/" + goal.id + "/start", "POST");
     $("goal").value = "";
+    $("website").value = "";
     notify("Research queued");
     await activity();
   } catch (err) {
@@ -799,6 +909,8 @@ if ($("knowledgeDetails")) $("knowledgeDetails").onclick = async ev => {
  const id=ev.target.dataset.knowledge;
  if(!id)return;
  const e=await api("entities/"+id);
+ $("lookup").reset();
+ switchView("entity");
  rows=[{kind:"entity",id:e.id,record:e}];
  visible=12;
  location.hash="explore";
@@ -812,6 +924,7 @@ $("promoteEntity").onchange = ev => {
   const place = places.find(x => x.id === ev.target.value);
   if (!place) return;
   const form = $("promoteForm");
+  if (![...form.elements.entity_type.options].some(x=>x.value===place.entity_type)) form.elements.entity_type.add(new Option(label(place.entity_type),place.entity_type));
   form.elements.name.value = place.canonical_name;
   form.elements.city.value = place.location.city || "Ghana";
   form.elements.area.value = place.location.area || "";
@@ -826,10 +939,21 @@ $("promoteForm").onsubmit = async ev => {
   try {
     const payload = Object.fromEntries(new FormData(form));
     if (!payload.entity_id) delete payload.entity_id;
-    const result = await api("claims/" + form.dataset.claim + "/promote", "POST", payload);
+    payload.items=[];
+    for (const row of $("dishes").children) {
+      const [check,name,amount]=row.children;
+      if (!check.checked) continue;
+      if (name.value.trim().length<2) throw Error("Check the dish name.");
+      payload.items.push({name:name.value.trim(),price_minor:amount.value===""?null:Math.round(Number(amount.value)*100),currency:"GHS"});
+    }
+    await api("claims/" + form.dataset.claim + "/promote", "POST", payload);
     $("promoteDialog").close();
-    notify("Place added. Semantic indexing queued.");
-    await Promise.all([review(), coverage()]);
+    notify("Saved. Find this listing in Explore.");
+    $("lookup").reset();
+    $("q").value=payload.name;
+    switchView("all");
+    if (location.hash==="#explore" || !location.hash) await route();
+    else location.hash="explore";
   } catch (error) {
     $("promoteError").textContent = error.message + " Check the source and look for a matching place.";
   } finally { button.disabled = false; }
@@ -840,13 +964,17 @@ $("selectAllClaims").onchange = ev => {
  updateSelected();
 };
 function updateSelected() {
- $("selectedCount").textContent = document.querySelectorAll("[data-claim-select]:checked").length + " selected";
+ const total=document.querySelectorAll("[data-claim-select]").length;
+ const count=document.querySelectorAll("[data-claim-select]:checked").length;
+ $("selectAllClaims").checked=total>0 && count===total;
+ $("selectAllClaims").indeterminate=count>0 && count<total;
+ $("selectedCount").textContent=count+" of "+total+" selected";
 }
 $("claims").addEventListener("change", updateSelected);
 $("bulkReview").onclick = async ev => {
  const action = ev.target.dataset.bulk;
  if (!action) return;
- const ids = [...document.querySelectorAll("[data-claim-select]:checked")].map(x=>x.dataset.claimSelect);
+ const ids = [...document.querySelectorAll("[data-claim-select]:checked")].flatMap(x=>x.dataset.ids.split(","));
  if (!ids.length) { notify("Select evidence first."); return; }
  if (action === "rejected" && !confirm("Reject selected evidence? Imported profiles in the selection will be archived.")) return;
  let note = "";
@@ -856,8 +984,15 @@ $("bulkReview").onclick = async ev => {
  }
  ev.target.disabled = true;
  try {
-   const result = await api("claims/bulk-review", "POST", {ids, action, note});
-   notify(result.updated + " updated" + (result.failed.length ? " · " + result.failed.length + " could not be updated" : ""));
+   const result={updated:0,failed:[],runs:[]};
+   if (action==="approved" && !confirm("Approve "+ids.length+" records, including those inside collapsed groups?")) return;
+   for (let i=0;i<ids.length;i+=50) {
+     const part=await api("claims/bulk-review","POST",{ids:ids.slice(i,i+50),action,note});
+     result.updated+=part.updated;
+     result.failed.push(...part.failed);
+     result.runs.push(...(part.runs||[]));
+   }
+   notify(result.updated + " updated" + (result.runs.length?" · "+result.runs.length+" rechecks queued":"") + (result.failed.length ? " · " + result.failed.length + " could not be updated" : ""));
    await Promise.all([review(),coverage()]);
  } catch (error) { notify(error.message); }
  finally { ev.target.disabled = false; }

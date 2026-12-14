@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime
 import logging
+import re
 
 from sqlalchemy import String, and_, cast, func, or_, select
 from sqlalchemy.orm import aliased, joinedload
@@ -124,7 +125,7 @@ class Filters:
         return claims, entities, items, variants, events
 
 
-def search(session, query, normalized, filters, limit, claim_response):
+def search(session, query, normalized, filters, limit, claim_response, result_type="all"):
     claims, entities, items, variants, events = filters.candidates()
 
     def pattern(value):
@@ -136,25 +137,91 @@ def search(session, query, normalized, filters, limit, claim_response):
     scores, sources, records = {}, {}, {}
 
     def add(kind, record_id, source, rank, record):
+        if result_type not in ("all", kind) and not (result_type == "menu_item" and kind == "menu_variant"):
+            return
         key = (kind, record_id)
         if source in sources.setdefault(key, []):
             return
         scores[key] = scores.get(key, 0.0) + 1.0 / (60 + rank)
         sources[key].append(source)
-        records[key] = record
+        records.setdefault(key, record)
 
-    matching_claims = claims.where(
-        or_(contains(ExtractedClaim.subject), contains(cast(ExtractedClaim.value, String)))
-    ).order_by(ExtractedClaim.created_at.desc(), ExtractedClaim.id)
-    for rank, claim in enumerate(session.scalars(matching_claims.limit(limit * 3)), 1):
-        add("claim", claim.id, "keyword", rank, claim_response(claim))
-    fields = [
+    # Match meaningful words across fields, without matching arbitrary JSON keys,
+    # reviewer notes or the research prompt inserted by older collectors.
+    stop = {"a","an","the","in","for","of","with","and","near","where","can","i","get","find","me","to","at","places","place"}
+    terms = list(dict.fromkeys(w for w in re.findall(r"[^\W_]+", query.casefold()) if w not in stop))
+    def words(*columns):
+        if not terms or len(terms) > 10:
+            return or_(*(contains(col) for col in columns))
+        return and_(*(or_(*(contains(col, word) for col in columns)) for word in terms))
+
+    # A source URL can resolve an older unlinked approval only when unique.
+    # Never use a domain alone to assign a branch.
+    urls = {}
+    for eid, attrs in session.execute(select(KnowledgeEntity.id, KnowledgeEntity.attributes)
+                                      .where(KnowledgeEntity.status == "active")):
+        for url in attrs.get("sources", []):
+            urls.setdefault(url.rstrip("/"), set()).add(eid)
+    linked = {}
+    for cid, eid in session.execute(select(EntityClaimLink.claim_id, EntityClaimLink.entity_id)):
+        linked.setdefault(cid, set()).add(eid)
+    eligible = {e.id: e for e in session.scalars(entities)} if not filters.dated and not filters.priced else {}
+    if not filters.dated and not filters.priced:
+        approved = select(ExtractedClaim).options(joinedload(ExtractedClaim.observation)).where(
+            ExtractedClaim.review_status == ReviewStatus.approved)
+        # Use SQL to narrow candidates before inspecting excerpts and matching
+        # venue context. Only linked pages may also match through their parent.
+        if terms and len(terms) <= 10:
+            parent_ids = {eid for eid,e in eligible.items() if any(t in
+                (e.canonical_name+" "+str(e.location)).casefold() for t in terms)}
+            related = [cid for cid,ids in linked.items() if parent_ids.intersection(ids)]
+            from lifestyle_intelligence.models import SourceObservation
+            parent_urls = [u for u,ids in urls.items() if parent_ids.intersection(ids)]
+            related_urls = select(SourceObservation.id).where(
+                func.rtrim(SourceObservation.source_url,"/").in_(parent_urls))
+            approved = approved.where(or_(words(ExtractedClaim.subject, cast(ExtractedClaim.value, String)),
+                                           ExtractedClaim.id.in_(related), ExtractedClaim.observation_id.in_(related_urls)))
+        rank = 0
+        seen = set()
+        for claim in session.scalars(approved.order_by(ExtractedClaim.reviewed_at.desc(), ExtractedClaim.id)):
+            url = claim.observation.source_url
+            ids = linked.get(claim.id)
+            if not ids and claim.claim_type == "web_research":
+                matches = urls.get(url.rstrip("/"), set())
+                if len(matches) == 1:
+                    ids = matches
+            parents = [eligible[i] for i in sorted(ids or []) if i in eligible]
+            if not parents and (filters.city or filters.area or filters.entity_type):
+                continue
+            value = claim.value
+            body = str(value.get("text") or value.get("description") or "").split("Extracted text: ")[-1]
+            attrs = value.get("extracted_attributes") or {}
+            facts = [str(row.get("name") or row.get("label") or "") for key in
+                     ("menu_items","menu_links","booking_links","experience_links") for row in attrs.get(key, [])]
+            names = [e.canonical_name + " " + " ".join(str(v) for v in e.location.values()) for e in parents]
+            text = " ".join([claim.subject, body, *facts, *names,
+                             *(str(v) for k,v in value.items() if isinstance(v,str) and k not in
+                               {"text","research_run_id","refinement_note","source_url"})]).casefold()
+            if query.casefold() not in text and (not terms or not all(w in text for w in terms)):
+                continue
+            key = (url.rstrip("/"), claim.subject, body)
+            if key in seen:
+                continue
+            seen.add(key)
+            rank += 1
+            record = claim_response(claim)
+            if len(parents) == 1:
+                record["entity"] = EntityRead.model_validate(parents[0]).model_dump(mode="json")
+            add("claim", claim.id, "keyword", rank, record)
+    fields = [words(KnowledgeEntity.canonical_name, KnowledgeEntity.description,
+                    KnowledgeEntity.entity_type, KnowledgeEntity.location["city"].as_string(),
+                    KnowledgeEntity.location["area"].as_string()),
         contains(KnowledgeEntity.canonical_name),
         contains(KnowledgeEntity.location["city"].as_string()),
         contains(KnowledgeEntity.location["area"].as_string()),
         contains(KnowledgeEntity.entity_type),
         contains(KnowledgeEntity.description),
-        contains(cast(KnowledgeEntity.attributes, String)),
+        contains(cast(KnowledgeEntity.attributes["interests"], String)),
     ]
     if normalized:
         aliases = select(EntityAlias.entity_id).where(
@@ -176,9 +243,9 @@ def search(session, query, normalized, filters, limit, claim_response):
         )
     if not filters.dated:
         item_stmt = items.where(
-            or_(
-                contains(MenuItem.name), contains(MenuItem.description), contains(MenuItem.category)
-            )
+            words(MenuItem.name, MenuItem.description, MenuItem.category, KnowledgeEntity.canonical_name,
+                  KnowledgeEntity.location["city"].as_string(), KnowledgeEntity.location["area"].as_string()) ,
+            or_(*(contains(column, term) for column in (MenuItem.name, MenuItem.description, MenuItem.category) for term in (terms[:10] or [query])))
         ).order_by(MenuItem.name, MenuItem.id)
         for rank, (item, menu, entity) in enumerate(
             session.execute(item_stmt.limit(limit * 2)).all(), 1
@@ -292,7 +359,14 @@ def search(session, query, normalized, filters, limit, claim_response):
                 )
         elif rid in by_claim:
             add("claim", rid, "semantic", rank, claim_response(by_claim[rid]))
-    ordered = sorted(scores, key=lambda key: scores[key], reverse=True)[:limit]
+    def priority(key):
+        record = records[key]
+        title = (record.get("canonical_name") or record.get("name") or record.get("subject") or record.get("title") or "").casefold()
+        exact = title == query.casefold()
+        return (exact, key[0] == "menu_item" and query.casefold() in title,
+                "keyword" in sources[key] or "structured" in sources[key],
+                key[0] == "entity" and exact, scores[key])
+    ordered = sorted(scores, key=priority, reverse=True)[:limit]
     return {
         "query": query,
         "semantic_available": semantic_available,

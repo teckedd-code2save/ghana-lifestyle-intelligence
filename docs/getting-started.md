@@ -73,17 +73,15 @@ Amounts are in minor units: 16,000 pesewas is GH₵160. `semantic_available` ind
 
 ## 5. Research, review and add knowledge
 
-1. Open **Research**, enter a goal and location, select the desired research areas and start the run. Expand **Recent research** to inspect progress and warnings. Searches fan out across discovery and available source pages, but are bounded and can miss or fail pages.
-2. Open **Review**, expand a source group and follow the original link. Compare the actual place, branch, location and extracted evidence. The missing-field hints describe what the extraction detected on that page; they are not proof that a business lacks a field.
-3. Approve only supported evidence, reject irrelevant evidence, or select items and choose **Needs refinement** with a note. Refinement currently records the request for human follow-up; it does not automatically research or correct it. The select-all control applies to the currently loaded review items, not the entire database. Rejecting an imported profile also archives its associated place.
-4. For an inspected page, **Add as place** lets you create a place or attach it to an existing one. Verify the name, category and location against the source. This queues indexing and records discovered booking links, which are not confirmed bookings. Exact normalized-name duplicates are flagged, but different spellings and branches still need care.
-5. Open **Explore** to search and **Coverage** to inspect named recorded information and gaps. Approving a text extract does not automatically create structured dishes or prices. The promotion API accepts reviewed menu items; the current interface does not yet offer a complete structured menu editor. Candidate extraction is heuristic and needs source verification.
-
-See [workspace details](workspace.md) and [research limitations](researcher.md). The project still needs stronger deduplication, structured extraction and a more complete review/refinement workflow; the results are not a verified or complete catalogue.
+1. In **Research**, enter a topic and location. Leave Website empty to search the web and local sources. Enter a public website to inspect that page and follow its menu, booking and activity links directly. Expand Recent research to see the outcome.
+2. In **Review**, filter by name, website or dish. Open the source and check the branch, date, links and prices. Select all includes matching records inside collapsed groups. Rejecting an imported profile archives its listing.
+3. **Needs refinement** saves your note and queues a fresh inspection of pending web pages. Unchanged pages retain their current review. The note is for the reviewer. Other source types need manual follow-up.
+4. Open **Explore → Approved**. Search for words from a dish, such as “waakye beef”. Selecting Approved clears filters so unlinked pages remain accessible. PostgreSQL handles keyword searches while Milvus catches up.
+5. Open an inspected page and choose **Save place or dishes**. Select an existing venue or check its name, category and city before creating one. Tick each verified dish, edit its price in cedis, or add a missing dish. Press **Save and index**. Find it in **Food** and **Coverage**. Confirm availability with the venue.
 
 ### Add a reviewed dish through the API
 
-Until the menu editor is available, use an inspected evidence record and verify the dish and price on its original source first. Find the evidence ID in `GET /api/claims?review_status=needs_review` and an existing place ID in `GET /api/entities`. Replace the placeholders below; omit `entity_id` only when creating a new place after checking for duplicates. This example uses fictional placeholders, not a claim about an actual menu.
+For programmatic entry, use an inspected evidence record and verify the dish and price on its original source first. Find the evidence ID in `GET /api/claims?review_status=needs_review` and an existing place ID in `GET /api/entities`. Replace the placeholders below; omit `entity_id` only when creating a new place after checking for duplicates. This example uses fictional placeholders, not a claim about an actual menu.
 
 ```sh
 curl -fsS -X POST 'http://127.0.0.1:8000/api/claims/REPLACE_CLAIM_ID/promote' \

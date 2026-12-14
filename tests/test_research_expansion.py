@@ -86,3 +86,23 @@ def test_menu_product_patterns_produce_named_price_candidates(monkeypatch):
         ("Fried Rice with Chicken", 12500),
     ]
     assert all(x["review"] == "needs_review" for x in attrs["menu_items"])
+
+
+def test_targeted_source_uses_schema_and_skips_german_followups(monkeypatch):
+    def read(url):
+        assert "example.org" in url
+        if url.endswith("/menu"):
+            return '<html lang="de-DE"><main>Speisekarte</main></html>', url
+        return """<title>Kitchen</title><main>Accra kitchen</main><a href="/menu">Menu</a>
+        <script type="application/ld+json">{"@type":"Restaurant","name":"Kitchen",
+        "address":{"addressLocality":"Accra"},"hasMenu":{"@type":"MenuItem","name":"Banku",
+        "offers":{"priceCurrency":"GHS","price":"89.50"}}}</script>""", url
+    monkeypatch.setattr(web, "_read_url", read)
+    monkeypatch.setattr(web, "_public_http_url", lambda u: True)
+    result = web.LiveWebResearchTool().research("Menu", "", {
+        "source_urls":["https://example.org/"], "targeted":True})
+    assert len(result) == 1
+    assert result[0].attributes["city"] == "Accra"
+    assert result[0].attributes["menu_items"][0]["price_minor"] == 8950
+    assert not web.relevant_source("Accra restaurant","Willkommen auf der Seite für unsere Gäste",
+                                   "https://example.org/", "restaurant", {"source_urls":["https://example.org/"]})

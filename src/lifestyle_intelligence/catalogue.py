@@ -16,6 +16,24 @@ from lifestyle_intelligence.models import (
 )
 
 
+def structured(value, url):
+    attrs = dict(value.get("extracted_attributes") or {})
+    if attrs and not attrs.get("menu_items") and value.get("text"):
+        from lifestyle_intelligence.researcher.live_web import LiveWebResearchTool
+        attrs["menu_items"] = LiveWebResearchTool._extract_attributes(value["text"], [], url)["menu_items"]
+    seen = set()
+    for key in ("menu_links", "booking_links", "experience_links"):
+        unique = []
+        for row in attrs.get(key, []):
+            target = row.get("url", "").rstrip("/")
+            if target and target not in seen:
+                seen.add(target)
+                unique.append(row)
+        if key in attrs:
+            attrs[key] = unique
+    return attrs
+
+
 def evidence(session, entity):
     linked = select(EntityClaimLink.claim_id).where(EntityClaimLink.entity_id == entity.id)
     domains = {urlparse(u).hostname for u in entity.attributes.get("sources", [])}
@@ -35,7 +53,7 @@ def evidence(session, entity):
         name_match = entity.canonical_name.casefold() in (claim.subject + " " + str(claim.value)).casefold()
         if claim.id not in linked_ids and not recorded_source and not (same_site and name_match):
             continue
-        attrs = dict(claim.value.get("extracted_attributes", {}))
+        attrs = structured(claim.value, source.source_url)
         if attrs and not attrs.get("menu_items"):
             from lifestyle_intelligence.researcher.live_web import LiveWebResearchTool
             attrs["menu_items"] = LiveWebResearchTool._extract_attributes(
@@ -102,13 +120,19 @@ def catalogue(session):
         add("booking", booking.channel, by_id[booking.entity_id], url=booking.booking_url, status=booking.capability_status)
     # Keep extracted candidates separate from structured and reviewed catalogue rows.
     pending = []
+    seen = set()
     for claim, source in session.execute(select(ExtractedClaim, SourceObservation).join(
             SourceObservation, ExtractedClaim.observation_id == SourceObservation.id)):
         if claim.review_status.value == "rejected" or claim.value.get("research_excluded"):
             continue
-        attrs = claim.value.get("extracted_attributes", {})
-        for key in ("menu_links", "booking_links", "experience_links", "listed_prices"):
+        attrs = structured(claim.value, source.source_url)
+        for key in ("menu_items", "menu_links", "booking_links", "experience_links"):
+
             for value in attrs.get(key, []):
+                identity = (key, value.get("url", source.source_url).rstrip("/"), value.get("name"), value.get("price_minor"), claim.review_status.value)
+                if identity in seen:
+                    continue
+                seen.add(identity)
                 pending.append({"kind": key, "subject": claim.subject, "review": claim.review_status.value,
                                 "source_url": source.source_url, "observed_at": source.observed_at.isoformat(),
                                 "claim_id": claim.id, "value": value})

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -14,12 +14,14 @@ from lifestyle_intelligence.models import (
 
 
 class ReviewedItem(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     name: str = Field(min_length=2, max_length=240)
     price_minor: int | None = Field(default=None, ge=0)
     currency: str = Field(default="GHS", min_length=3, max_length=3)
 
 
 class Promotion(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
     entity_id: str | None = None
     name: str = Field(min_length=2, max_length=300)
     entity_type: str = Field(min_length=2, max_length=40)
@@ -91,10 +93,19 @@ def promote(session: Session, claim_id: str, data: Promotion):
                       status="unverified")
             session.add(menu)
             session.flush()
+        saved = set()
         for item in data.items:
+            key = item.name.casefold()
+            if key in saved:
+                continue
+            saved.add(key)
             exists=session.scalar(select(MenuItem.id).where(MenuItem.menu_id==menu.id,
                                                             MenuItem.name==item.name))
-            if not exists:
+            if exists:
+                recorded = session.get(MenuItem, exists)
+                recorded.price_minor = item.price_minor
+                recorded.currency = item.currency.upper()
+            else:
                 session.add(MenuItem(menu_id=menu.id,name=item.name,price_minor=item.price_minor,
                     currency=item.currency.upper(),source_observation_id=observation.id,
                     observed_at=observation.observed_at, availability="unknown"))

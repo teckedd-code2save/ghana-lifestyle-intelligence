@@ -1,3 +1,4 @@
+from typing import Literal
 from datetime import datetime, timezone
 import re
 from difflib import SequenceMatcher
@@ -138,8 +139,13 @@ def create_claim(
 
 
 def _claim_response(claim: ExtractedClaim) -> dict:
+    from lifestyle_intelligence.catalogue import structured
+    value = dict(claim.value)
+    if value.get("extracted_attributes"):
+        value["extracted_attributes"] = structured(value, claim.observation.source_url)
     return {
         **{column.name: getattr(claim, column.name) for column in ExtractedClaim.__table__.columns},
+        "value": value,
         "source_url": claim.observation.source_url,
         "observed_at": claim.observation.observed_at,
     }
@@ -159,7 +165,7 @@ def list_claims(
     if review_status is not None:
         statement = statement.where(ExtractedClaim.review_status == review_status)
     claims = session.scalars(
-        statement.order_by(ExtractedClaim.created_at.desc()).limit(limit).offset(offset)
+        statement.order_by(ExtractedClaim.created_at.desc(), ExtractedClaim.id).limit(limit).offset(offset)
     ).all()
     return [_claim_response(claim) for claim in claims]
 
@@ -270,6 +276,7 @@ def review_claim(
 
 @router.get("/knowledge/search")
 def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
+    result_type: Literal["all","entity","claim","menu_item","event"] = "all",
     city: str | None = Query(default=None, max_length=100),
     area: str | None = Query(default=None, max_length=100),
     entity_type: str | None = Query(default=None, max_length=40),
@@ -294,7 +301,7 @@ def unified_knowledge_search(q: str = Query(min_length=2, max_length=500),
     if after and before and after > before:
         raise HTTPException(status_code=422, detail="Start date range is invalid")
     filters = Filters(city, area, entity_type, min_price_minor, max_price_minor, currency, after, before)
-    return search(session, query, _normalize_entity_name(query), filters, limit, _claim_response)
+    return search(session, query, _normalize_entity_name(query), filters, limit, _claim_response, result_type)
 
 
 @router.get("/knowledge/claims", response_model=list[ExtractedClaimRead])
@@ -1129,12 +1136,18 @@ def bulk_review(payload: BulkReviewRequest, session: Session = Depends(get_sessi
     if payload.action == "refine" and not payload.note.strip():
         raise HTTPException(422, "Describe what needs refinement")
     updated, failed = 0, []
+    refresh = {}
     for claim_id in dict.fromkeys(payload.ids):
         try:
             if payload.action == "refine":
                 claim = session.get(ExtractedClaim, claim_id, with_for_update=True)
                 if claim is None:
                     raise HTTPException(404, "Evidence not found")
+                if claim.review_status != ReviewStatus.needs_review:
+                    raise HTTPException(409, "This evidence has already been reviewed")
+                url = claim.observation.source_url
+                if url.startswith(("http://", "https://")) and claim.claim_type == "web_research":
+                    refresh[url] = claim.subject
                 claim.value = {**claim.value, "refinement_requested": True,
                                "refinement_note": payload.note.strip()}
                 session.commit()
@@ -1144,4 +1157,15 @@ def bulk_review(payload: BulkReviewRequest, session: Session = Depends(get_sessi
         except HTTPException as error:
             session.rollback()
             failed.append({"id": claim_id, "detail": error.detail})
-    return {"updated": updated, "failed": failed}
+    runs = []
+    urls = list(refresh)
+    for start in range(0, len(urls), 12):
+        batch = urls[start:start + 12]
+        goal = ResearchGoal(title=("Recheck " + refresh[batch[0]])[:240],
+                            description=payload.note.strip(),
+                            scope={"targeted": True, "source_urls": batch, "area": "Ghana"},
+                            target_schema=["menu_items", "booking_links", "experience_links", "phones", "emails"])
+        session.add(goal)
+        session.flush()
+        runs.append(start_goal(goal.id, session).id)
+    return {"updated": updated, "failed": failed, "runs": runs}

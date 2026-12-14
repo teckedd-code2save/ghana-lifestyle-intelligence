@@ -91,17 +91,17 @@
               id="q"
               maxlength="500"
               aria-label="Search places, food and activities"
-              placeholder="Try “live music”"
+              placeholder="Try waakye or live music"
               autocomplete="off"
             />
             <button class="primary">Search</button>
           </div>
           <div class="filters">
             <select id="city" aria-label="City or town">
-              <option value="">All locations</option>
+              <option value="">Location</option>
             </select>
             <select id="kind" aria-label="Category">
-              <option value="">All categories</option>
+              <option value="">Category</option>
             </select>
             <button
               type="button"
@@ -128,6 +128,12 @@
             <button class="quiet">Apply</button>
           </div>
         </form>
+        <div class="switches" id="views" aria-label="Result types">
+          <button data-view="all" aria-pressed="true">All</button>
+          <button data-view="entity">Places</button>
+          <button data-view="menu_item">Food</button>
+          <button data-view="claim">Approved</button>
+        </div>
         <div class="head">
           <h2 id="resultTitle">Places</h2>
           <span class="note" id="mode" aria-live="polite"></span>
@@ -139,7 +145,7 @@
         <div class="intro">
           <div>
             <h1>Agent Researcher</h1>
-            <p>Research a topic across places, menus, prices, bookings and experiences. Follow source findings into review.</p>
+            <p>Find new sources in Ghana or inspect a specific website for menus, prices and booking links.</p>
           </div>
         </div>
         <form id="researchForm" class="panel">
@@ -158,6 +164,7 @@
             ><button type="button">Outdoor activities</button
             ><button type="button">Booking options</button>
           </div>
+          <label>Website (optional)<input type="url" id="website" placeholder="https://…"></label>
           <div class="line">
             <label>Location<input id="region" value="Accra" required /></label
             ><button class="primary">Start selected research</button>
@@ -180,32 +187,18 @@
           </div>
         </div>
         <div class="head">
-          <h2>Awaiting review</h2>
+          <select id="statusFilter" aria-label="Review status"><option value="needs_review">Awaiting review</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>
           <button class="quiet" id="refreshReview">Refresh</button>
         </div>
+        <input type="search" id="filterReview" placeholder="Filter by place, website or dish" aria-label="Filter evidence">
         <div class="panel" id="bulkReview">
-          <label><input type="checkbox" id="selectAllClaims"> Select all visible evidence</label>
+          <label><input type="checkbox" id="selectAllClaims"> Select all matching records</label>
           <span id="selectedCount" class="note">0 selected</span>
           <div class="filters"><button type="button" data-bulk="approved">Approve selected</button>
           <button type="button" data-bulk="rejected">Reject selected</button>
           <button type="button" data-bulk="refine">Needs refinement</button></div>
-          <p class="note">Approval indexes the evidence. Adding a place or structured menu is a separate step.</p>
+          <p class="note">Find approved pages in Explore → Approved. Use Add as place to publish a listing and select dishes.</p>
         </div><div id="claims"></div>
-        <dialog id="promoteDialog" aria-labelledby="promoteTitle">
-          <form id="promoteForm">
-            <h2 id="promoteTitle">Add reviewed place</h2>
-            <p class="note">Check the source first. A possible duplicate will be flagged.</p>
-            <label>Existing place (optional)<select name="entity_id" id="promoteEntity"><option value="">Create a new place</option></select></label>
-            <label>Place name<input name="name" required minlength="2" maxlength="300"></label>
-            <label>Category<select name="entity_type"><option value="restaurant">Restaurant</option><option value="cafe">Café</option><option value="museum">Museum</option><option value="heritage">Heritage</option><option value="nature">Nature</option><option value="other">Other</option></select></label>
-            <label>City or town<input name="city" required minlength="2"></label>
-            <label>Area<input name="area"></label>
-            <label>Description<input name="description" maxlength="2000"></label>
-            <p class="note">Menu items can be added after reviewing the source through the API.</p>
-            <div class="filters"><button class="primary">Add place and index</button><button type="button" id="cancelPromote">Cancel</button></div>
-            <p id="promoteError" role="alert"></p>
-          </form>
-        </dialog>
       </section>
       <section id="coverage" hidden>
         <div class="intro">
@@ -217,9 +210,26 @@
           </div>
           <button class="quiet" id="refreshCoverage">Refresh</button>
         </div>
-        <div id="report" aria-live="polite"></div><h2>Explore what we know</h2><div id="knowledgeDetails"></div>
+        <h2>Explore what we know</h2><div id="knowledgeDetails"></div><div id="report" aria-live="polite"></div>
       </section>
     </main>
+        <dialog id="promoteDialog" aria-labelledby="promoteTitle">
+          <form id="promoteForm">
+            <h2 id="promoteTitle">Save place and menu</h2>
+            <p class="note">Check the source first. A possible duplicate will be flagged.</p>
+            <label>Existing place (optional)<select name="entity_id" id="promoteEntity"><option value="">Create a new place</option></select></label>
+            <label>Place name<input name="name" required minlength="2" maxlength="300"></label>
+            <label>Category<select name="entity_type"><option value="restaurant">Restaurant</option><option value="cafe">Café</option><option value="museum">Museum</option><option value="heritage">Heritage</option><option value="nature">Nature</option><option value="hotel">Hotel</option><option value="other">Other</option></select></label>
+            <label>City or town<input name="city" required minlength="2"></label>
+            <label>Area<input name="area"></label>
+            <label>Description<input name="description" maxlength="2000"></label>
+            <h3>Menu items</h3><p class="note">Select only dishes you checked. Enter prices in GH₵ or leave blank.</p>
+            <div id="dishes"></div><button type="button" id="newDish">+ Add dish</button>
+            <div class="filters"><button class="primary">Save and index</button><button type="button" id="cancelPromote">Cancel</button></div>
+            <p id="promoteError" role="alert"></p>
+          </form>
+        </dialog>
+
     <dialog id="details" aria-labelledby="placeName">
       <form method="dialog">
         <button aria-label="Close details" class="close">×</button>
